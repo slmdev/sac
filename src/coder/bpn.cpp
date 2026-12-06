@@ -6,8 +6,8 @@ BitplaneCoder::BitplaneCoder(int maxbpn,int numsamples)
 :
 apm_sig(256,{1<<10,1<<10,1<<10,1<<10},0.5),
 apm_ref(256,{1<<10,1<<10,1<<10,1<<10},0.5),
-gln_ref(5,{1<<8,1<<8},0.05),
-gln_sig(4,{1<<8,1<<8},0.5),
+gln_ref(5,{1<<8,1<<8},3,0.05),
+gln_sig(4,{1<<8,1<<8},3,0.5),
 csig0(1<<20),csig1(1<<20),csig2(1<<20),
 cref0(1<<20),cref1(1<<20),cref2(1<<20),chist(1<<20),
 sm(4,ScaleModel()),
@@ -53,6 +53,22 @@ int EmaCtx(double mean0, double mean1, uint32_t plane,double rho)
   return 1;                           // agree
 }
 
+//symmetric ratio mapped ~ [-1,+1]
+double NormSRatio(double v0,double v1,double half_ratio)
+{
+  const double diff = v0 - v1;
+  return diff /
+    (std::abs(diff)+(half_ratio-1.0)*std::min(v0,v1));
+}
+
+//map uint to [0,1]
+double NormUInt(int x,double half)
+{
+  const double a = static_cast<double>(x);
+  return a / (a + half);
+}
+
+
 void BitplaneCoder::GetState(const std::array<double,3> &means,uint32_t plane,int sample,State &s) const
 {
   constexpr double rho=0.15;
@@ -81,6 +97,11 @@ void BitplaneCoder::GetState(const std::array<double,3> &means,uint32_t plane,in
   //3-bit local age context
   s.age_ctx = s.age_sum<4?s.age_sum:4+(s.age_sum>=8)+(s.age_sum>=16)+(s.age_sum>=24);
 
+  double floor = 0.10*plane;
+  s.nratio1 = NormSRatio(means[0]+floor,means[1]+floor,1.2);
+  s.nratio2 = NormSRatio(means[0]+floor,means[2]+floor,1.2);
+  s.nage = NormUInt(s.age_sum,4.0);
+
   //laplace prediction
   s.logit0=LaplaceModel::PredictLogit(means[0],plane,rho);
   s.logit0_q=ProbModel<4,7>::LaplaceLogitBin(s.logit0);
@@ -103,11 +124,14 @@ void BitplaneCoder::GetState(const std::array<double,3> &means,uint32_t plane,in
 
   //3-bit relative magnitude context
   s.rm_ctx=0;
+  s.npratio=0.0;
   if (s.sigst[0]) {
     const int prefix = pabuf[sample] & bmask[bpn+1];
     const double floor=rho_rm*static_cast<double>(plane);
     const double rel_ratio = static_cast<double>(prefix) /(means[0]+floor);
     s.rm_ctx = rm_q(rel_ratio);
+
+    s.npratio = NormSRatio(prefix+floor,means[0]+floor,2.5);
   }
 }
 
@@ -155,7 +179,8 @@ int BitplaneCoder::PredictRef()
 
   const int input[] = {s.pl_prob,pl.p1,pc1->p1,pc2->p1,phist->p1};
   const int hctx[] = {mixctx0,mixctx1};
-  return gln_ref.Predict(input,hctx);
+  const double state[] = {s.npratio,s.nratio1,s.nratio2};
+  return gln_ref.Predict(input,hctx,state);
 }
 
 int BitplaneCoder::PredictSig()
@@ -176,21 +201,22 @@ int BitplaneCoder::PredictSig()
 
   const int input[]={s.pl_scale,pl.p1,pc1->p1,pc2->p1};
   const int hctx[]={mixctx0,mixctx1};
-  return gln_sig.Predict(input,hctx);
+  const double state[] = {s.nage,s.nratio1,s.nratio2};
+  return gln_sig.Predict(input,hctx,state);
 }
 
 void BitplaneCoder::UpdateRef(int bit)
 {
   pc1->update(bit,limit_ref);
   pc2->update(bit,limit_ref);
-  gln_ref.Update(bit,mix_upd_rate_ref,mix_upd_rate_fmix);
+  gln_ref.Update(bit,mix_rate_ref,clm_rate_ref,mix_rate_final);
 }
 
 void BitplaneCoder::UpdateSig(int bit)
 {
   pc1->update(bit,limit_sig);
   pc2->update(bit,limit_sig);
-  gln_sig.Update(bit,mix_upd_rate_sig,mix_upd_rate_fmix);
+  gln_sig.Update(bit,mix_rate_sig,clm_rate_sig,mix_rate_final);
 }
 
 int BitplaneCoder::PredictSSERef(int p1)
@@ -224,12 +250,12 @@ int BitplaneCoder::PredictSSESig(int p1)
 
 void BitplaneCoder::UpdateSSERef(int bit)
 {
-  apm_ref.Update(bit,limit_sse_ref,mix_upd_rate_msse);
+  apm_ref.Update(bit,limit_sse_ref,mix_rate_msse);
 }
 
 void BitplaneCoder::UpdateSSESig(int bit)
 {
-  apm_sig.Update(bit,limit_sse_sig,mix_upd_rate_msse);
+  apm_sig.Update(bit,limit_sse_sig,mix_rate_msse);
 }
 
 template <bool IsDecode,class Coder>

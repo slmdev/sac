@@ -63,8 +63,8 @@ using DecodeP1 = std::function<int(uint32_t)>;
 
 class BitplaneCoder {
   struct State {
-    int pl_prob=0,logit0=0,logit0_q=0,logit1_q=0,logit2_q=0;
-    int pl_scale=0;
+    int pl_prob=0,pl_scale=0;
+    int logit0=0,logit0_q=0,logit1_q=0,logit2_q=0;
     int sigst[17];
     int age_sum=0;
     int age_ctx=0;
@@ -72,6 +72,8 @@ class BitplaneCoder {
     int ema_ctx1=0,ema_ctx2=0;
     int emb_ctx1=0,emb_ctx2=0;
     int nrun=0;
+    //continuous state
+    double nage=0.0,nratio1=0.0,nratio2=0.0,npratio=0.0;
     uint32_t bhist=0;
   } s;
 
@@ -81,10 +83,14 @@ class BitplaneCoder {
   static constexpr int limit_sse_ref=500;
   static constexpr int limit_sse_sig=250;
 
-  static constexpr int mix_upd_rate_ref =BM::MixerRate(0.0035);
-  static constexpr int mix_upd_rate_sig =BM::MixerRate(0.0035);
-  static constexpr int mix_upd_rate_fmix=BM::MixerRate(0.001);
-  static constexpr int mix_upd_rate_msse=BM::MixerRate(0.0025);
+  static constexpr int mix_rate_ref  =BM::MixerRate(0.0035);
+  static constexpr int mix_rate_sig  =BM::MixerRate(0.0035);
+  static constexpr int mix_rate_final=BM::MixerRate(0.005);
+  static constexpr int mix_rate_msse =BM::MixerRate(0.0025);
+
+  static constexpr double clm_rate_ref=0.005;
+  static constexpr double clm_rate_sig=0.005;
+
   public:
     BitplaneCoder(int maxbpn,int numsamples);
     void Encode(EncodeP1 encode_p1,int32_t *buf);
@@ -110,7 +116,7 @@ class BitplaneCoder {
     void UpdateSSESig(int bit);
 
     APM2 <20> apm_sig,apm_ref;
-    GLN2 gln_ref,gln_sig;
+    GLN2State gln_ref,gln_sig;
 
     std::vector<LinearCounterLimit> csig0,csig1,csig2,cref0,cref1,cref2;
     LinearCounterLimit pl;
