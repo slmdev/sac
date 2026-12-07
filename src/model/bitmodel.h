@@ -1,5 +1,5 @@
-#ifndef MODEL_H
-#define MODEL_H
+#ifndef BITMODEL_H
+#define BITMODEL_H
 
 // bit-model precision constants
 namespace BM {

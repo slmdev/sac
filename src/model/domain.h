@@ -2,9 +2,7 @@
 #define _DOMAIN_H
 
 #include <cstdint>
-#include "model.h"
-
-using namespace BM;
+#include "bitmodel.h"
 
 class LogDomain {
   public:
@@ -16,14 +14,14 @@ class LogDomain {
     }
     inline int Inv(int x) const
     {
-       if (x<DMIN) return 1;
-       else if (x>DMAX) return PSCALEm;
-       else return InvTbl[x-DMIN];
+       if (x<BM::DMIN) return 1;
+       else if (x>BM::DMAX) return BM::PSCALEm;
+       else return InvTbl[x-BM::DMIN];
     }
     void Check();
   private:
-    int16_t FwdTbl[PSCALE];
-    int16_t InvTbl[DSCALE];
+    int16_t FwdTbl[BM::PSCALE];
+    uint16_t InvTbl[BM::DSCALE];
 };
 
 inline LogDomain myDomain;

@@ -3,9 +3,7 @@
 
 #include <cmath>
 #include "../global.h"
-#include "../model/model.h"
-
-using namespace BM;
+#include "../model/bitmodel.h"
 
 //multiplicative correction model for standard laplace
 class ScaleModel {
@@ -53,7 +51,7 @@ namespace LaplaceModel
     {
       const double h=static_cast<double>(plane);
       const double z=-h/(mean+rho*h);
-      const int zlog=std::lround(std::clamp(z*LSCALE,
+      const int zlog=std::lround(std::clamp(z*BM::LSCALE,
       static_cast<double>(BM::DMIN),static_cast<double>(BM::DMAX)));
       return zlog;
     }

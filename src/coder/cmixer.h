@@ -1,6 +1,10 @@
 #ifndef CMIXER_H
 #define CMIXER_H
 
+#include <span>
+#include <algorithm>
+#include "../model/domain.h"
+
 //Bilinear logistic mixer: s(b^T x + x^T B s)
 //in predictor logits x and state features s (unconstrained weights)
 class ContextLogMixer {

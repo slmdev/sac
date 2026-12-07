@@ -1,5 +1,5 @@
 #include "mixer.h"
-#include "model.h"
+#include "bitmodel.h"
 
 int LogMixerBias::Predict(int p1,std::span<const int>c)
 {

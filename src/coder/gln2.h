@@ -2,6 +2,7 @@
 #define GLN2_H
 
 #include "cmixer.h"
+#include "../model/mixer.h"
 
 //Gated Linear Network
 //mimics paq8 2-layer network with 1 hidden layer

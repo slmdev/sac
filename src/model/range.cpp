@@ -1,5 +1,5 @@
 #include "range.h"
-#include "model.h"
+#include "bitmodel.h"
 
 using BM::PBITS;
 using BM::PSCALE;

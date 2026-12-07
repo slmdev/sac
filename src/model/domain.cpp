@@ -6,6 +6,7 @@
 
 LogDomain::LogDomain()
 {
+  using namespace BM;
   for (int i=0;i<PSCALE;i++)
   {
     double f=std::max(i,1)/(double)PSCALE;
@@ -23,6 +24,7 @@ LogDomain::LogDomain()
 
 void LogDomain::Check()
 {
+  using namespace BM;
   int sum=0;
   for (int i=0;i<PSCALE;i++)
   {

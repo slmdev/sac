@@ -2,15 +2,14 @@
 #define BPN_H
 
 #include <functional>
-#include <bitset>
+
+#include "../model/counter.h"
+#include "../common/utils.h"
+
+#include "gln2.h"
+#include "apm2.h"
 #include "pmodel.h"
 #include "pstats.h"
-#include "../model/counter.h"
-#include "../model/sse.h"
-#include "../model/mixer.h"
-#include "../common/utils.h"
-#include "apm2.h"
-#include "gln2.h"
 
 //#define h1y(v,k) (((v)>>k)^(v))
 //#define h2y(v,k) (((v)*2654435761UL)>>(k))

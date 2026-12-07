@@ -1,6 +1,9 @@
 #ifndef APM2_H
 #define APM2_H
 
+#include "../model/sse.h"
+#include "../model/mixer.h"
+
 //prediction as correction to p1
 //using LogMixerBias and multiple sse-layer
 template <int N=16>

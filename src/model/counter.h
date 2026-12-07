@@ -2,7 +2,7 @@
 #define COUNTER_H
 
 #include <algorithm>
-#include "model.h"
+#include "bitmodel.h"
 
 using BM::PBITS;
 using BM::PSCALE;
@@ -16,8 +16,23 @@ class Prob16Counter
     Prob16Counter():p1(PSCALEh){};
     static constexpr int Rate(double eta) {return int(eta*PSCALE+0.5);};
   protected:
-    int idiv(int val,int s) {return (val+(1<<(s-1)))>>s;};
-    int idiv_signed(int val,int s){return val<0?-(((-val)+(1<<(s-1)))>>s):(val+(1<<(s-1)))>>s;};
+    int idiv(int64_t val, int s)
+    {
+      return static_cast<int>(
+          (val + (int64_t{1} << (s - 1))) >> s);
+    }
+
+    int idiv_signed(int64_t val, int s)
+    {
+      const int64_t half = int64_t{1} << (s - 1);
+      return static_cast<int>(
+          val < 0
+              ? -(((-val) + half) >> s)
+              :   ((val  + half) >> s));
+    }
+
+    int idiv32(int val,int s) {return (val+(1<<(s-1)))>>s;};
+    int idiv32_signed(int val,int s){return val<0?-(((-val)+(1<<(s-1)))>>s):(val+(1<<(s-1)))>>s;};
 };
 
 // Linear Counter, p=16 bit
@@ -26,10 +41,10 @@ class LinearCounter16 : public Prob16Counter
   public:
     using Prob16Counter::Prob16Counter;
     //p'=(1-w0)*p+w0*((1-w1)*bit+w1*0.5)
-    #define wh(w) ((w*PSCALEh+PSCALEh)>>PBITS)
+    #define wh(w) ((int64_t(w)*PSCALEh+PSCALEh)>>PBITS)
     void update(int bit,const int w0,const int w1)
     {
-      int h=(w0*wh(w1))>>PBITS;
+      int h=(int64_t(w0)*wh(w1))>>PBITS;
       int p=idiv((PSCALE-w0)*p1,PBITS);
       p+=bit?w0-h:h;
       p1=std::clamp(p,1,PSCALEm);
@@ -39,7 +54,7 @@ class LinearCounter16 : public Prob16Counter
     {
       int err=(bit<<PBITS)-p1;
       // p1 should be converted to "int" implicit anyway?
-      int px = int(p1) + idiv_signed(L*err,PBITS);
+      int px = int(p1) + idiv_signed(int64_t(L)*err,PBITS);
       p1=std::clamp(px,1,PSCALEm);
     }
 };

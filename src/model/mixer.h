@@ -3,7 +3,7 @@
 
 #include <cmath>
 #include "../global.h"
-#include "model.h"
+#include "bitmodel.h"
 #include "domain.h"
 
 //x = input in log-domain
@@ -28,11 +28,11 @@ class LogMixerBase {
     }
     void Update(std::span<const int16_t> x,int bit,int rate)
     {
-      const int err=(bit<<PBITS)-pd;
-      const int gain=int64_t(err)*rate;
+      const int err=(bit<<BM::PBITS)-pd;
+      const int64_t gain=int64_t(err)*rate;
       for (int i=0;i<n;i++)
       {
-        int dw=idiv64(int64_t(x[i])*gain,ushift);
+        const int dw=idiv64(int64_t(x[i])*gain,ushift);
         w[i]=std::clamp(w[i]+dw,-wrange,wrange-1);
       }
     }
@@ -56,7 +56,7 @@ class LogMixerBase {
     }
     int16_t n;
     std::vector <int>w;
-    int16_t pd=0;
+    int pd=0;
 
   private:
     static constexpr bool branchless_div=true;
