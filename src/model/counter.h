@@ -76,14 +76,11 @@ public:
 
   void update(int bit, int limit)
   {
-      if (counter < limit)  ++counter;
-
-      const int distance = bit ? PSCALE - int(p1) : int(p1);
-      const int magnitude = static_cast<int>(
-        (int64_t(distance) * div_tbl[counter] + PSCALEh)>>PBITS);
-
-      const int next = int(p1) + (bit ? magnitude : -magnitude);
-      p1 = std::clamp(next,1,PSCALEm);
+    if (counter < limit) ++counter;
+    const int error = (bit << BM::PBITS) - int(p1);
+    const int prod = error * div_tbl[counter];
+    const int delta = (prod + BM::PSCALEh + bit - 1)>>PBITS;
+    p1 = std::clamp(int(p1)+delta,1,PSCALEm);
   }
 };
 
