@@ -79,16 +79,13 @@ class BitplaneCoder {
   static constexpr int limit_p=150;
   static constexpr int limit_sig=350;
   static constexpr int limit_ref=150;
-  static constexpr int limit_sse_ref=500;
-  static constexpr int limit_sse_sig=250;
+  static constexpr int limit_sse=500;
 
-  static constexpr int mix_rate_ref  =BM::MixerRate(0.0035);
-  static constexpr int mix_rate_sig  =BM::MixerRate(0.0035);
+  static constexpr int mix_rate      =BM::MixerRate(0.0035);
   static constexpr int mix_rate_final=BM::MixerRate(0.005);
   static constexpr int mix_rate_msse =BM::MixerRate(0.0025);
 
-  static constexpr double clm_rate_ref=0.005;
-  static constexpr double clm_rate_sig=0.005;
+  static constexpr double clm_rate=0.005;
 
   public:
     BitplaneCoder(int maxbpn,int numsamples);

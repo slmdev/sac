@@ -64,30 +64,27 @@ static struct tdiv_tbl
   tdiv_tbl()
   {
     for (int i=0;i<PSCALE;i++)
-    {
-      tbl[i]=PSCALE/(i+3);
-    }
+      tbl[i]=(PSCALE)/(i+3);
   }
   int& operator[](int i)  {return tbl[i];};
   int tbl[PSCALE];
 } div_tbl;
 
-class LinearCounterLimit: public Prob16Counter
-{
-  public:
-    uint16_t counter;
-    LinearCounterLimit():Prob16Counter(){counter=0;};
-    void update(int bit,int limit)
-    {
-      if (counter<limit) counter++;
-      #if 0
-        int dp=((bit<<PBITS)-p1)/int(counter+3);
-      #else
-        int dp=bit?((PSCALE-p1)*div_tbl[counter])>>PBITS:-((p1*div_tbl[counter])>>PBITS);
-        //int dp=(((bit<<PBITS)-p1)*div_tbl[counter]+PSCALEh)>>PBITS;
-      #endif
-      p1=std::clamp(p1+dp,1,PSCALEm);
-    };
+class LinearCounterLimit : public Prob16Counter {
+public:
+  uint16_t counter = 0;
+
+  void update(int bit, int limit)
+  {
+      if (counter < limit)  ++counter;
+
+      const int distance = bit ? PSCALE - int(p1) : int(p1);
+      const int magnitude = static_cast<int>(
+        (int64_t(distance) * div_tbl[counter] + PSCALEh)>>PBITS);
+
+      const int next = int(p1) + (bit ? magnitude : -magnitude);
+      p1 = std::clamp(next,1,PSCALEm);
+  }
 };
 
 class StateProb {

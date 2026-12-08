@@ -209,14 +209,14 @@ void BitplaneCoder::UpdateRef(int bit)
 {
   pc1->update(bit,limit_ref);
   pc2->update(bit,limit_ref);
-  gln_ref.Update(bit,mix_rate_ref,clm_rate_ref,mix_rate_final);
+  gln_ref.Update(bit,mix_rate,clm_rate,mix_rate_final);
 }
 
 void BitplaneCoder::UpdateSig(int bit)
 {
   pc1->update(bit,limit_sig);
   pc2->update(bit,limit_sig);
-  gln_sig.Update(bit,mix_rate_sig,clm_rate_sig,mix_rate_final);
+  gln_sig.Update(bit,mix_rate,clm_rate,mix_rate_final);
 }
 
 int BitplaneCoder::PredictSSERef(int p1)
@@ -250,12 +250,12 @@ int BitplaneCoder::PredictSSESig(int p1)
 
 void BitplaneCoder::UpdateSSERef(int bit)
 {
-  apm_ref.Update(bit,limit_sse_ref,mix_rate_msse);
+  apm_ref.Update(bit,limit_sse,mix_rate_msse);
 }
 
 void BitplaneCoder::UpdateSSESig(int bit)
 {
-  apm_sig.Update(bit,limit_sse_sig,mix_rate_msse);
+  apm_sig.Update(bit,limit_sse,mix_rate_msse);
 }
 
 template <bool IsDecode,class Coder>
