@@ -7,7 +7,7 @@ BitplaneCoder::BitplaneCoder(int maxbpn,int numsamples)
 apm_sig(256,{1<<10,1<<10,1<<10,1<<10},0.5),
 apm_ref(256,{1<<10,1<<10,1<<10,1<<10},0.5),
 gln_ref(5,{1<<8,1<<8},3,0.05),
-gln_sig(4,{1<<8,1<<8},3,0.5),
+gln_sig(5,{1<<8,1<<8},3,0.5),
 csig0(1<<20),csig1(1<<20),csig2(1<<20),
 cref0(1<<20),cref1(1<<20),cref2(1<<20),chist(1<<20),
 sm(4,ScaleModel()),
@@ -23,6 +23,12 @@ maxbpn(maxbpn),numsamples(numsamples)
 
   //set laplace weight higher
   gln_ref.SetConfidence(0,0.65);
+
+  //quant-table for zero run
+  for (int i=0;i<=max_run;i++) {
+    //5-bits
+    zero_run_q[i] = MathUtils::LogBin(i,1.0,1.25,32);
+  }
 }
 
 //3-bit context
@@ -191,15 +197,17 @@ int BitplaneCoder::PredictSig()
 
   st = sigstats.Counts();
   const int ctx2=(st.n2<<5)|age_q(st.n4);
+  const int ctx3=zero_run_q[s.zero_run];
 
   pc1=&csig0[ctx1];
   pc2=&csig1[ctx2];
+  pc3=&csig2[ctx3];
 
   //mixer context
-  int mixctx0=(std::min(s.nrun,15)<<4)|((st.n1>=3?3:st.n1)<<2)|((st.n2>0)<<1)|(st.n1-st.n2>1);
+  int mixctx0=(std::min(s.sig_run,15)<<4)|((st.n1>=3?3:st.n1)<<2)|((st.n2>0)<<1)|(st.n1-st.n2>1);
   int mixctx1=s.age_ctx|(s.ema_ctx1<<3)|(s.ema_ctx2<<5);
 
-  const int input[]={s.pl_scale,pl.p1,pc1->p1,pc2->p1};
+  const int input[]={s.pl_scale,pl.p1,pc1->p1,pc2->p1,pc3->p1};
   const int hctx[]={mixctx0,mixctx1};
   const double state[] = {s.nage,s.nratio1,s.nratio2};
   return gln_sig.Predict(input,hctx,state);
@@ -216,6 +224,7 @@ void BitplaneCoder::UpdateSig(int bit)
 {
   pc1->update(bit,limit_sig);
   pc2->update(bit,limit_sig);
+  pc3->update(bit,limit_sig);
   gln_sig.Update(bit,mix_rate,clm_rate,mix_rate_final);
 }
 
@@ -279,7 +288,8 @@ void BitplaneCoder::Run(Coder &&code,int32_t *buf)
     for (auto& model:sm)
       model.Begin();
     sigstats.Begin(msb,bpn);
-    s.nrun=0;
+    s.sig_run=0;
+    s.zero_run=0;
     s.bhist=0;
     for (sample=0;sample<numsamples;sample++) {
       const std::array<double,3>means={
@@ -298,21 +308,22 @@ void BitplaneCoder::Run(Coder &&code,int32_t *buf)
 
       int px=0;
       if (s.sigst[0]) { // coef is significant, refine
+        s.sig_run=s.zero_run=0;
         px =PredictSSERef(PredictRef());
         bit = code(px,bit);
         UpdateRef(bit);
         UpdateSSERef(bit);
-        s.nrun=0;
       } else { // coef is insignificant
-        const int sctx=s.nrun>=12?3:s.nrun>=4?2:s.nrun>0?1:0;
+        const int sctx=s.sig_run>=12?3:s.sig_run>=4?2:s.sig_run>0?1:0;
         s.pl_scale = sm[sctx].Predict(means[0],plane);
         px = PredictSSESig(PredictSig());
         bit = code(px,bit);
         UpdateSig(bit);
         UpdateSSESig(bit);
         sm[sctx].Update(bit);
-        if (bit) {msb[sample]=bpn+1;}
-        if (s.nrun<15) s.nrun++;
+        if (bit) {msb[sample]=bpn+1;s.zero_run=0;}
+        else if (s.zero_run<max_run) s.zero_run++;
+        if (s.sig_run<max_run) s.sig_run++;
       }
       s.bhist=(s.bhist<<1)|bit;
       phist->update(bit,limit_p);

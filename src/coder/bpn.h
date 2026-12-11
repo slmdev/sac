@@ -70,11 +70,13 @@ class BitplaneCoder {
     int rm_ctx=0;
     int ema_ctx1=0,ema_ctx2=0;
     int emb_ctx1=0,emb_ctx2=0;
-    int nrun=0;
+    int sig_run=0,zero_run=0;
     //continuous state
     double nage=0.0,nratio1=0.0,nratio2=0.0,npratio=0.0;
     uint32_t bhist=0;
   } s;
+
+  static constexpr int max_run = 1024;
 
   static constexpr int limit_p=150;
   static constexpr int limit_sig=350;
@@ -123,6 +125,7 @@ class BitplaneCoder {
     SigStats sigstats;
     RelativeMagnitudeQ<8> rm_q;
     WeightedAgeQ age_q;
+    std::array<int,max_run+1> zero_run_q;
 
     LinearCounterLimit *pc1,*pc2,*pc3,*pc4;
     int *pabuf,sample;
