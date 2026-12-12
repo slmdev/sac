@@ -6,7 +6,7 @@ BitplaneCoder::BitplaneCoder(int maxbpn,int numsamples)
 :
 apm_sig(256,{1<<10,1<<10,1<<10,1<<10},0.5),
 apm_ref(256,{1<<10,1<<10,1<<10,1<<10},0.5),
-gln_ref(5,{1<<8,1<<8},3,0.05),
+gln_ref(6,{1<<8,1<<8},3,0.05),
 gln_sig(5,{1<<8,1<<8},3,0.5),
 csig0(1<<20),csig1(1<<20),csig2(1<<20),
 cref0(1<<20),cref1(1<<20),cref2(1<<20),chist(1<<20),
@@ -183,7 +183,7 @@ int BitplaneCoder::PredictRef()
   int mixctx0=dist|(s.rm_ctx<<2)|(m0<<5);
   int mixctx1=dist|(c0<<2)|(c1<<3);
 
-  const int input[] = {s.pl_prob,pl.p1,pc1->p1,pc2->p1,phist->p1};
+  const int input[] = {s.pl_prob,pl.p1,pc1->p1,pc2->p1,phist->p1,s.sign_prob};
   const int hctx[] = {mixctx0,mixctx1};
   const double state[] = {s.npratio,s.nratio1,s.nratio2};
   return gln_ref.Predict(input,hctx,state);
@@ -301,6 +301,7 @@ void BitplaneCoder::Run(Coder &&code,int32_t *buf)
         pl.counter = 0;
       }
       phist=&chist[s.bhist&1023];
+      s.sign_prob = (bpn==0)?sign_model.Predict(pabuf[sample]>>1):BM::PSCALEh;
 
       int bit=0;
       if constexpr(!IsDecode) // input bit
@@ -325,6 +326,7 @@ void BitplaneCoder::Run(Coder &&code,int32_t *buf)
         else if (s.zero_run<max_run) s.zero_run++;
         if (s.sig_run<max_run) s.sig_run++;
       }
+      if (bpn==0) sign_model.Update(bit);
       s.bhist=(s.bhist<<1)|bit;
       phist->update(bit,limit_p);
       pl.update(bit,limit_p);

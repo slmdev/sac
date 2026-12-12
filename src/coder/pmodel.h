@@ -45,6 +45,58 @@ private:
   double scale_rate,bias_rate;
 };
 
+class SignModel {
+  static constexpr int taps = 512;
+  static constexpr double rate = 0.000025;
+  static constexpr double logit_max=6.0;
+  static constexpr double ema_rate=32.0;
+  static constexpr double amp_saturation=4.0;
+
+  std::array<double,taps> weights{};
+  std::array<double,2*taps> past{};
+
+  int pos = 0;
+  bool refine = false;
+
+  double mean = 1.0;
+  double amplitude = 0.0;
+
+  int p1 = BM::PSCALEh;
+
+public:
+
+  int Predict(int prefix)
+  {
+    mean += (2.0*prefix - mean) / ema_rate;
+    amplitude = std::min(amp_saturation,(2.0*prefix+0.5)/(mean + 0.5));
+
+    refine = prefix != 0;
+    if (!refine)
+      return BM::PSCALEh;
+
+    double dot = 0.0;
+    for (int j=0; j<taps; j++)
+        dot += weights[j] * past[pos+j];
+    const double z = std::clamp(amplitude*dot,-logit_max,logit_max);
+    p1 = myDomain.Inv(static_cast<int>(std::lround(z * BM::LSCALE)));
+    return p1;
+  }
+
+  void Update(int bit)
+  {
+    if (refine) {
+      const double error = bit - double(p1)/BM::PSCALE;
+      const double step = rate * error * amplitude;
+      for (int j=0;j<taps;j++)
+          weights[j] += step * past[pos+j];
+    }
+
+    const double x = (refine || bit)?(2*bit-1)*amplitude:0.0;
+    past[pos] = past[pos+taps] = x;
+    pos = (pos+1) % taps;
+  }
+};
+
 namespace LaplaceModel
 {
     inline int PredictLogit(double mean,uint32_t plane,double rho)

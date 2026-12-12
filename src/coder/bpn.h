@@ -71,6 +71,7 @@ class BitplaneCoder {
     int ema_ctx1=0,ema_ctx2=0;
     int emb_ctx1=0,emb_ctx2=0;
     int sig_run=0,zero_run=0;
+    int sign_prob=PSCALEh;
     //continuous state
     double nage=0.0,nratio1=0.0,nratio2=0.0,npratio=0.0;
     uint32_t bhist=0;
@@ -122,6 +123,7 @@ class BitplaneCoder {
     LinearCounterLimit *phist;
 
     std::vector<ScaleModel> sm;
+    SignModel sign_model;
     SigStats sigstats;
     RelativeMagnitudeQ<8> rm_q;
     WeightedAgeQ age_q;
