@@ -23,6 +23,9 @@ maxbpn(maxbpn),numsamples(numsamples)
 
   //set laplace weight higher
   gln_ref.SetConfidence(0,0.65);
+  //sign-model starts at p=0.5 and all weights=0
+  //so confidence is one
+  gln_ref.SetConfidence(5,1.00);
 
   //quant-table for zero run
   for (int i=0;i<=max_run;i++) {
@@ -301,7 +304,9 @@ void BitplaneCoder::Run(Coder &&code,int32_t *buf)
         pl.counter = 0;
       }
       phist=&chist[s.bhist&1023];
-      s.sign_prob = (bpn==0)?sign_model.Predict(pabuf[sample]>>1):BM::PSCALEh;
+      s.sign_prob = (bpn==0)
+        ?sign_model.Predict(pabuf[sample]>>1,means[0])
+        :BM::PSCALEh;
 
       int bit=0;
       if constexpr(!IsDecode) // input bit

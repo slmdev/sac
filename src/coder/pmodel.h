@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include "../global.h"
+#include "../common/histbuf.h"
 #include "../model/bitmodel.h"
 
 //multiplicative correction model for standard laplace
@@ -46,55 +47,49 @@ private:
 };
 
 class SignModel {
-  static constexpr int taps = 512;
-  static constexpr double rate = 0.000025;
-  static constexpr double logit_max=6.0;
-  static constexpr double ema_rate=32.0;
-  static constexpr double amp_saturation=4.0;
+  static constexpr int N = 4096;
+  static constexpr double RATE = 0.015/double(N);
+  static constexpr double LOGIT_MAX=6.0;
+  static constexpr double AMPLITUDE_MAX=4.0;
+  static constexpr double BETA=0.5;
+  static constexpr double HALF_BETA=BETA/2.0;
+  static constexpr double INV_PSCALE=1.0/BM::PSCALE;
 
-  std::array<double,taps> weights{};
-  std::array<double,2*taps> past{};
-
-  int pos = 0;
   bool refine = false;
-
-  double mean = 1.0;
   double amplitude = 0.0;
-
   int p1 = BM::PSCALEh;
-
 public:
-
-  int Predict(int prefix)
+  SignModel():past(N),weights(N){};
+  int Predict(int prefix,double mean)
   {
-    mean += (2.0*prefix - mean) / ema_rate;
-    amplitude = std::min(amp_saturation,(2.0*prefix+0.5)/(mean + 0.5));
-
     refine = prefix != 0;
     if (!refine)
       return BM::PSCALEh;
 
-    double dot = 0.0;
-    for (int j=0; j<taps; j++)
-        dot += weights[j] * past[pos+j];
-    const double z = std::clamp(amplitude*dot,-logit_max,logit_max);
+    amplitude = std::min(AMPLITUDE_MAX,
+      (2.0*prefix+BETA)/(mean + HALF_BETA));
+
+    const double dot = slmath::dot(weights,past.get_span());
+    const double z = std::clamp(amplitude*dot,-LOGIT_MAX,LOGIT_MAX);
+
     p1 = myDomain.Inv(static_cast<int>(std::lround(z * BM::LSCALE)));
     return p1;
   }
-
   void Update(int bit)
   {
+    double x=0.0;
     if (refine) {
-      const double error = bit - double(p1)/BM::PSCALE;
-      const double step = rate * error * amplitude;
-      for (int j=0;j<taps;j++)
-          weights[j] += step * past[pos+j];
+      const double error = bit - double(p1)*INV_PSCALE;
+      const double step = RATE * error * amplitude;
+      for (int j=0;j<N;j++)
+          weights[j] += step * past[j];
+      x=double(2*bit-1)*amplitude;
     }
-
-    const double x = (refine || bit)?(2*bit-1)*amplitude:0.0;
-    past[pos] = past[pos+taps] = x;
-    pos = (pos+1) % taps;
+    past.push(x);
   }
+private:
+  RollBuffer2<double> past;
+  std::vector<double,align_alloc<double>> weights{};
 };
 
 namespace LaplaceModel
