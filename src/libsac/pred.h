@@ -5,6 +5,7 @@
 #include "../pred/cascade.h"
 #include "../pred/ols.h"
 #include "../pred/bias.h"
+#include "../pred/ltp.h"
 
 class Predictor {
   public:
@@ -34,6 +35,9 @@ class Predictor {
 
     tparam p;
     int nA,nB,nM0,nS0,nS1;
+
+    LTP ltp[2];
+    double p_base[2]{};
 
     OLS ols[2];
     Cascade lms[2];
