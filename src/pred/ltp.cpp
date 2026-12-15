@@ -4,11 +4,20 @@
 #include <iostream>
 #include "ltp.h"
 
-LTP::LTP(double mu)
+LTP::LTP(double mu,double min_corr)
 :head(hash_size,-1),
- w(taps),mu(mu*taps)
+ w(taps),gain(taps),
+ mu(mu*taps),
+ min_score(static_cast<int>(min_corr*W+0.5))
 {
-};
+  for (int i=0;i<taps;i++) {
+    const int d=std::abs(i-radius);
+    if constexpr(pow_decay)
+      gain[i]=pow(g_decay,d);
+    else //linear
+      gain[i]=1.0/(1.0+g_decay*d);
+  }
+}
 
 double LTP::Predict()
 {
@@ -46,14 +55,9 @@ void LTP::UpdateLMS(int k,double target)
   for (int i=0;i<taps;i++)
     pow+=x[i]*x[i];
   const double error=target-PredictLMS(k);
-  //double error_step=mu*error/(pow+2.0*error*error);
-  double error_step=mu*error/(pow);
-  for (int i=0;i<taps;i++) {
-    if constexpr(mu_decay)
-      w[i]+=error_step*x[i]/(1.0+std::abs(i-radius));
-    else
-      w[i]+=error_step*x[i];
-  }
+  double error_step=mu*error/(pow+g_kappa*error*error);
+  for (int i=0;i<taps;i++)
+    w[i]+=error_step*gain[i]*x[i];
 }
 
 void LTP::SearchLag()
@@ -82,23 +86,22 @@ void LTP::SearchLag()
 
   int kstart=start+anchor_spacing-1;
   if constexpr(rotate_anchors) {
-    const int phase=
-        ((t/step)%phases)*(anchor_spacing/phases);
+    const int phase= //use stride coprime
+      ((t/step)*7) % anchor_spacing;
     kstart-=phase;
   }
 
   // Search matching fingerprints
   for(int k=kstart;k<t;k+=anchor_spacing)
   {
-    int dept=0;
     int j = prev[k];
-    while (j>=0 && dept<chain_depth) {
-      test(k-j);
-      j = prev[j];
+    for (int dept=0;j>=0&&dept<chain_depth;j=prev[j]) {
+      int d=k-j;
+      if (d<min_lag) continue; //skip
+      test(d);
       ++dept;
     }
   }
-
   //no change
   if (dist==lag)
     return;
