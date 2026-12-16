@@ -1,10 +1,14 @@
-#ifndef LTP_H
-#define LTP_H
+#ifndef HEADER_862ED97835CF1C85
+#define HEADER_862ED97835CF1C85
 
 #include <cstdint>
 #include <limits>
 #include <vector>
+#include <array>
+#include "../common/utils.h"
 
+//Long Term Prediction over the whole sample window
+//candidates are matched using sign-correlations over a window W using a hash-chain
 class LTP {
   static constexpr bool rotate_anchors=true;
   static constexpr bool pow_decay=true;
@@ -12,11 +16,16 @@ class LTP {
   // Lag detection
   static constexpr int W=1024; //correlation and initialization window
   static constexpr int step=128; //lag-search interval
-  static constexpr int phases=W/step;
   static constexpr int hash_bits=14;
   static constexpr int chain_depth=64; //maximum matches per anchor
   static constexpr int anchor_spacing=16; //distance between queries
-  static constexpr int min_lag=48;
+  static constexpr int min_lag=16;
+
+  //candidate selection
+  static constexpr double loss_decay=31.0/32.0;
+  static constexpr int num_filters=2;
+  static constexpr int exit_margin=W/32;
+  static constexpr int replace_margin=0;
 
   // NLMS filter
   static constexpr int taps=13;
@@ -37,29 +46,42 @@ class LTP {
   static_assert(hash_bits>0 && hash_bits<31);
   static_assert(step>0 && anchor_spacing>0);
 
+  struct Filter {
+    int lag;
+    std::array<double,taps> w{};
+    RunSumEMA mae{loss_decay};
+    explicit Filter(int d):lag(d){}
+  };
+
+  struct Candidate {
+    int lag=0;
+    int score=0;
+  };
+
 public:
   LTP(double mu,double min_corr);
   double Predict();
   void Update(double val);
 private:
-  double PredictLMS(int k) const;
-  void UpdateLMS(int k,double target);
+  void TestLag(int d,int start,std::array<Candidate, num_filters>& best,bool is_active=false) const;
+  double PredictLMS(const Filter &f,int k) const;
+  void UpdateLMS(Filter &f,int k,double target);
   void SearchLag();
   std::vector<int> head;
   std::vector<int> prev;
 
   std::vector<uint64_t> signs;
   std::vector<double> src;
-  std::vector<double> w;
-  std::vector<double>gain;
+  std::array<double,taps>gain{};
+
+  std::vector<Filter> active;
 
   double mu;
   int min_score;
   uint64_t bits=0;
 
   int t=0;
-  int lag=0;
 };
 
-
 #endif
+

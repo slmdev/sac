@@ -71,7 +71,7 @@ class BlendExp
         zm[i] = calculate_z(rsum[i]);
         min_z = std::min(min_z,zm[i]);
       }
-      //best expert has highest z-score -> weight=exp(0)=1
+      //best expert has lowest z-score -> weight=exp(0)=1
       double total=0.0;
       for (std::size_t i=0;i<n;i++) {
         w[i] = std::exp(min_z-zm[i]);
@@ -87,6 +87,35 @@ class BlendExp
     double beta,px;
     vec1D x,w,zm;
     std::vector <Stats> rsum;
+};
+
+class Blend4 {
+  static constexpr double eps=1E-8;
+  public:
+  struct Input {
+    double prediction;
+    double mae;
+  };
+  static double Predict(std::span<const Input> inputs,double beta)
+  {
+    if (inputs.empty())
+      return 0.0;
+
+    double best=inputs.front().mae;
+
+    for (auto x:inputs)
+      best=std::min(best,x.mae);
+
+    double sum=0.0;
+    double total=0.0;
+    for (auto x:inputs) {
+      const double r=(best+eps)/(x.mae+eps);
+      const double weight=std::pow(r,beta);
+      sum+=weight*x.prediction;
+      total+=weight;
+    }
+    return sum/total;
+  }
 };
 
 #endif
