@@ -1,7 +1,7 @@
 #include "cmdline.h"
 #include "opt/opt.h"
 
-#define SAC_VERSION "0.7.28"
+#define SAC_VERSION "0.8.0pre"
 
 int main(int argc,const char *argv[])
 {

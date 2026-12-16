@@ -200,7 +200,7 @@ int BitplaneCoder::PredictSig()
 
   st = sigstats.Counts();
   const int ctx2=(st.n2<<5)|age_q(st.n4);
-  const int ctx3=zero_run_q[s.zero_run];
+  const int ctx3=zero_run_q[s.zero_run]|((ctx1&3)<<5);
 
   pc1=&csig0[ctx1];
   pc2=&csig1[ctx2];

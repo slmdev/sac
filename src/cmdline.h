@@ -14,7 +14,7 @@ const char SACHelp[] =
 "  --list              list info about input.sac\n"
 "  --listfull          verbose info about input\n"
 "  --verbose           verbose output\n\n"
-"  supported types: 1-16 bit, mono/stereo pcm\n"
+"  supported types: 1-24 bit, mono/stereo pcm\n"
 "  advanced options    (automatically set)\n"
 "   --optimize=#       frame-based optimization\n"
 "     no|s,n,c,k       s=[0,1.0],n=[0,10000]\n"
