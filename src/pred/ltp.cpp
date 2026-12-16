@@ -5,6 +5,10 @@
 #include "ltp.h"
 #include "blend.h"
 
+static constexpr auto contains = [](const auto& list, int lag) {
+  return std::ranges::any_of(list, [lag](const auto& x) {return x.lag == lag;});
+};
+
 LTP::LTP(double mu,double min_corr)
 :head(hash_size,-1),
  mu(mu*taps),
@@ -29,13 +33,14 @@ double LTP::Predict()
   if (active.empty())
     return 0.0;
 
-  std::vector<Blend4::Input> inputs;
-  inputs.reserve(active.size());
-  for (const auto &f:active) {
-    inputs.push_back({PredictLMS(f,t),f.mae.Get()});
+  std::array<Blend4::Input,num_filters> inputs{};
+  std::size_t n=0;
+  for(;n<active.size();n++) {
+    const auto &f=active[n];
+    inputs[n] = {PredictLMS(f,t),f.mae.Get()};
   }
   //return static blended prediction
-  return Blend4::Predict(inputs,4.0);
+  return Blend4::Predict({inputs.data(),n});
 }
 
 void LTP::Update(double val)
@@ -43,12 +48,16 @@ void LTP::Update(double val)
   for (auto &f:active)
     UpdateLMS(f,t,val);
 
-  bits = (bits<<1)|(val>0);
+  const uint64_t sign=val>0;
+  bits = (bits<<1)|sign;
   int key=bits & hash_mask;
   prev.push_back(head[key]);
-  head[key]=t++;
-  signs.push_back(bits);
+  head[key]=t;
+  const int shift = t & word_mask;
+  if (shift==0) signs.push_back(0);
+  signs.back()|=sign<<shift;
   src.push_back(val);
+  ++t;
 }
 
 double LTP::PredictLMS(const Filter &f,int k) const
@@ -75,12 +84,27 @@ void LTP::UpdateLMS(Filter &f,int k,double target)
     f.w[i]+=error_step*gain[i]*x[i];
 }
 
+int LTP::SignCorrelation(int start,int d) const
+{
+  const uint64_t *a=&signs[start/word_bits];
+  const uint64_t *b=&signs[(start-d)/word_bits];
 
-static constexpr auto contains = [](const auto& list, int lag) {
-  return std::ranges::any_of(list, [lag](const auto& x) {return x.lag == lag;});
-};
+  const int shift=(start-d)&word_mask;
 
-void LTP::TestLag(int d,int start,std::array<Candidate, num_filters>& best,bool is_active) const
+  int diff=0;
+
+  for (int i=0;i<num_words;i++) {
+    const uint64_t v=shift
+      ? (b[i]>>shift)|(b[i+1]<<(word_bits-shift))
+      : b[i];
+
+    diff+=std::popcount(a[i]^v);
+  }
+  return std::abs(W-2*diff);
+}
+
+void LTP::TestLag(int d,int start,std::array<Candidate,
+                  num_filters>& best,bool is_active) const
 {
   if (d < min_lag)
     return;
@@ -91,11 +115,8 @@ void LTP::TestLag(int d,int start,std::array<Candidate, num_filters>& best,bool 
   if (contains(best,d))
     return;
 
-  int diff=0;
-  for (int k=start+word_bits-1;k<t;k+=word_bits)
-    diff+=std::popcount(signs[k]^signs[k-d]);
+  int s=SignCorrelation(start,d);
 
-  int s=std::abs(W-2*diff);
   //lower threshold
   if (s<=min_score-(is_active?exit_margin:0))
     return;
@@ -117,6 +138,7 @@ void LTP::TestLag(int d,int start,std::array<Candidate, num_filters>& best,bool 
 void LTP::SearchLag()
 {
   int start=t-W;
+  int max_lag=start-radius;
   std::array<Candidate, num_filters> best{};
 
   // eval existing lags first
@@ -136,7 +158,9 @@ void LTP::SearchLag()
     int j = prev[k];
     for (int dept=0;j>=0&&dept<chain_depth;j=prev[j]) {
       int d=k-j;
-      if (d<min_lag) continue; //skip
+      if (d>max_lag)
+        break;
+
       TestLag(d,start,best);
       ++dept;
     }

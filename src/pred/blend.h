@@ -96,7 +96,7 @@ class Blend4 {
     double prediction;
     double mae;
   };
-  static double Predict(std::span<const Input> inputs,double beta)
+  static double Predict(std::span<const Input> inputs)
   {
     if (inputs.empty())
       return 0.0;
@@ -110,7 +110,10 @@ class Blend4 {
     double total=0.0;
     for (auto x:inputs) {
       const double r=(best+eps)/(x.mae+eps);
-      const double weight=std::pow(r,beta);
+      const double r2=r*r;
+      const double r4=r2*r2;
+      //const double r6=r4*r2;
+      const double weight=r4;
       sum+=weight*x.prediction;
       total+=weight;
     }

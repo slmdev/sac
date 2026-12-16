@@ -1,5 +1,5 @@
-#ifndef HEADER_862ED97835CF1C85
-#define HEADER_862ED97835CF1C85
+#ifndef LTP_H
+#define LTP_H
 
 #include <cstdint>
 #include <limits>
@@ -7,7 +7,7 @@
 #include <array>
 #include "../common/utils.h"
 
-//Long Term Prediction over the whole sample window
+//Long Term Prediction
 //candidates are matched using sign-correlations over a window W using a hash-chain
 class LTP {
   static constexpr bool rotate_anchors=true;
@@ -19,11 +19,11 @@ class LTP {
   static constexpr int hash_bits=14;
   static constexpr int chain_depth=64; //maximum matches per anchor
   static constexpr int anchor_spacing=16; //distance between queries
-  static constexpr int min_lag=16;
+  static constexpr int min_lag=32;
 
   //candidate selection
   static constexpr double loss_decay=31.0/32.0;
-  static constexpr int num_filters=2;
+  static constexpr int num_filters=4;
   static constexpr int exit_margin=W/32;
   static constexpr int replace_margin=0;
 
@@ -38,8 +38,11 @@ class LTP {
   static constexpr int hash_size=1<<hash_bits;
   static constexpr int hash_mask=hash_size-1;
   static constexpr int word_bits=
-    std::numeric_limits<uint64_t>::digits;
+    std::numeric_limits<uint64_t>::digits; //64
+  static constexpr int word_mask=word_bits-1;//63
+  static constexpr int num_words=W/word_bits;//16
 
+  static_assert(step%word_bits==0);
   static_assert(taps>0 && taps%2==1);
   static_assert(W>0 && W%word_bits==0);
   static_assert(min_lag>radius);
@@ -64,13 +67,15 @@ public:
   void Update(double val);
 private:
   void TestLag(int d,int start,std::array<Candidate, num_filters>& best,bool is_active=false) const;
+  int SignCorrelation(int start,int d) const;
   double PredictLMS(const Filter &f,int k) const;
   void UpdateLMS(Filter &f,int k,double target);
   void SearchLag();
   std::vector<int> head;
   std::vector<int> prev;
 
-  std::vector<uint64_t> signs;
+  std::vector<uint64_t> signs;//packed signs
+  uint64_t cur[num_words];
   std::vector<double> src;
   std::array<double,taps>gain{};
 
