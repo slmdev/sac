@@ -11,6 +11,7 @@ static constexpr auto contains = [](const auto& list, int lag) {
 
 LTP::LTP(double mu,double min_corr)
 :head(hash_size,-1),
+ adapt_scale(0.99,0.5,0.15),
  mu(mu*taps),
  min_score(static_cast<int>(min_corr*W+0.5))
 {
@@ -39,14 +40,19 @@ double LTP::Predict()
     const auto &f=active[n];
     inputs[n] = {PredictLMS(f,t),f.mae.Get()};
   }
-  //return static blended prediction
-  return Blend4::Predict({inputs.data(),n});
+  //blended prediction over all filters, sum w=1
+  double px=Blend4::Predict({inputs.data(),n});
+  //return a*px
+  return adapt_scale.Predict(px);
 }
 
 void LTP::Update(double val)
 {
-  for (auto &f:active)
-    UpdateLMS(f,t,val);
+  if (!active.empty()) {
+    adapt_scale.Update(val);
+    for (auto &f:active)
+      UpdateLMS(f,t,val);
+  }
 
   const uint64_t sign=val>0;
   bits = (bits<<1)|sign;
@@ -110,7 +116,6 @@ void LTP::TestLag(int d,int start,std::array<Candidate,
     return;
   if (d>start-radius)
     return;
-
   //d is already a candidate
   if (contains(best,d))
     return;
@@ -137,8 +142,8 @@ void LTP::TestLag(int d,int start,std::array<Candidate,
 
 void LTP::SearchLag()
 {
-  int start=t-W;
-  int max_lag=start-radius;
+  const int start=t-W;
+  const int max_lag=start-radius;
   std::array<Candidate, num_filters> best{};
 
   // eval existing lags first
@@ -157,7 +162,7 @@ void LTP::SearchLag()
   {
     int j = prev[k];
     for (int dept=0;j>=0&&dept<chain_depth;j=prev[j]) {
-      int d=k-j;
+      const int d=k-j;
       if (d>max_lag)
         break;
 
@@ -168,7 +173,8 @@ void LTP::SearchLag()
 
   //no active lag
   if (!best.front().lag) {
-    active.clear(); //could be removed
+    active.clear();
+    adapt_scale.Reset();
     return;
   }
 

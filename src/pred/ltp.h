@@ -1,10 +1,12 @@
 #ifndef LTP_H
 #define LTP_H
 
+
 #include <cstdint>
 #include <limits>
 #include <vector>
 #include <array>
+#include "wscale.h"
 #include "../common/utils.h"
 
 //Long Term Prediction
@@ -75,11 +77,11 @@ private:
   std::vector<int> prev;
 
   std::vector<uint64_t> signs;//packed signs
-  uint64_t cur[num_words];
   std::vector<double> src;
   std::array<double,taps>gain{};
 
   std::vector<Filter> active;
+  AdaptiveScaleZ adapt_scale;
 
   double mu;
   int min_score;

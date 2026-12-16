@@ -1,11 +1,13 @@
 #ifndef PRED_H
 #define PRED_H
 
+#include "../pred/ltp.h"
+
+
 #include "../pred/ls.h"
 #include "../pred/cascade.h"
 #include "../pred/ols.h"
 #include "../pred/bias.h"
-#include "../pred/ltp.h"
 
 class Predictor {
   public:
