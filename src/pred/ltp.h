@@ -21,7 +21,8 @@ class LTP {
   static constexpr int hash_bits=14;
   static constexpr int chain_depth=64; //maximum matches per anchor
   static constexpr int anchor_spacing=16; //distance between queries
-  static constexpr int neighbor_depth=4;//max sub-chain dept for hamming distance=1
+  static constexpr int neighbor_depth=4;//max sub-chain depth for hamming distance1
+  static constexpr int neighbor_depth2=2;//depth for hamming distance2
   static constexpr int min_lag=32;
 
   //candidate selection
@@ -84,7 +85,7 @@ private:
   std::array<double,taps>gain{};
 
   std::vector<Filter> active;
-  AdaptiveScaleZ adapt_scale;
+  AdaptiveScale adapt_scale;
 
   double mu;
   int min_score;

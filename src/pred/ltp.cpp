@@ -193,6 +193,10 @@ void LTP::SearchLag()
     for (int i=0;i<hash_bits;i++) {
       WalkChain(start,k,head[key^(1<<i)],neighbor_depth,best);
     }
+    // Hamming distance 2
+    for (int i=0;i<hash_bits;i++)
+      for (int j=i+1;j<hash_bits;j++)
+        WalkChain(start,k,head[key^(1<<i)^(1<<j)],neighbor_depth2,best);
   }
 
   //no active lag

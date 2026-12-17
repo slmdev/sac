@@ -7,7 +7,7 @@
 // scale adaption y=a*p
 // using 1D weighted least squares + regularization towards unity
 // weighting w=(floor + |error|)^beta_pow
-class AdaptiveScaleZ {
+class AdaptiveScale {
   static constexpr double floor=0.5;
   static constexpr double max_scale=1.5;
   static constexpr double eps=1E-8;
@@ -15,7 +15,7 @@ class AdaptiveScaleZ {
   double lambda,beta_pow,rho;
   double xx=0.0,xy=0.0,px=0.0,pm=0.0;
   public:
-    AdaptiveScaleZ(double lambda,double beta_pow=0.0,double rho=0.0)
+    AdaptiveScale(double lambda,double beta_pow=0.0,double rho=0.0)
     :lambda(lambda),beta_pow(beta_pow),rho(rho)
     {
     }
