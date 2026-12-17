@@ -21,12 +21,13 @@ class LTP {
   static constexpr int hash_bits=14;
   static constexpr int chain_depth=64; //maximum matches per anchor
   static constexpr int anchor_spacing=16; //distance between queries
+  static constexpr int neighbor_depth=4;//max sub-chain dept for hamming distance=1
   static constexpr int min_lag=32;
 
   //candidate selection
   static constexpr double loss_decay=31.0/32.0;
   static constexpr int num_filters=4;
-  static constexpr int exit_margin=W/32;
+  static constexpr int exit_margin=W/8;
   static constexpr int replace_margin=0;
 
   // NLMS filter
