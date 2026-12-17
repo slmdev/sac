@@ -7,16 +7,17 @@
 class NLMS_Stream
 {
   public:
-    NLMS_Stream(int n,double mu,double mu_decay=1.0,double pow_decay=0.8)
+    NLMS_Stream(int n,double mu,double mu_shape=0.0,double pow_decay=0.8)
     :n(n),mu(mu),
     x(n),w(n),mutab(n),powtab(n)
     {
       pred=0.0;
+      const double r=std::exp(-mu_shape/n);
       sum_powtab=0.0;
       for (int i=0;i<n;i++) {
          powtab[i]=1.0/(pow(1+i,pow_decay));
          sum_powtab+=powtab[i];
-         mutab[i]=pow(mu_decay,i);
+         mutab[i]=std::pow(r,i);
       }
     }
     double Predict()
