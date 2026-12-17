@@ -65,11 +65,13 @@ class LTP {
   };
 
 public:
+  using Candidates=std::array<Candidate, num_filters>;
   LTP(double mu,double min_corr);
   double Predict();
   void Update(double val);
 private:
-  void TestLag(int d,int start,std::array<Candidate, num_filters>& best,bool is_active=false) const;
+  void TestLag(int d,int start,Candidates& best,bool is_active=false) const;
+  void WalkChain(int start,int k,int j,int depth,Candidates& best);
   int SignCorrelation(int start,int d) const;
   double PredictLMS(const Filter &f,int k) const;
   void UpdateLMS(Filter &f,int k,double target);

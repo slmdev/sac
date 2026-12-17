@@ -140,11 +140,27 @@ void LTP::TestLag(int d,int start,std::array<Candidate,
   best[i]={d,s};
 }
 
+void LTP::WalkChain(int start,int k,int j,int depth,Candidates& best)
+{
+  const int max_lag=start-radius;
+  // skip entries newer than the anchor
+  while (j>=k)
+    j=prev[j];
+
+  for (;j>=0 && depth>0;j=prev[j],--depth)
+  {
+    const int d=k-j;
+    if (d>max_lag)
+      break;
+
+    TestLag(d,start,best);
+  }
+}
+
 void LTP::SearchLag()
 {
   const int start=t-W;
-  const int max_lag=start-radius;
-  std::array<Candidate, num_filters> best{};
+  Candidates best{};
 
   // eval existing lags first
   for (const auto &f:active)
@@ -160,24 +176,10 @@ void LTP::SearchLag()
  // Search exact and neighboring fingerprints
   for (int k=kstart;k<t;k+=anchor_spacing)
   {
-    auto walk=[&](int j,int depth)
-    {
-      // skip entries newer than the anchor
-      while (j>=k)
-        j=prev[j];
-
-      for (;j>=0 && depth>0;j=prev[j],--depth)
-      {
-        const int d=k-j;
-        if (d>max_lag)
-          break;
-
-        TestLag(d,start,best);
-      }
-    };
 
     // check exact fingerprint
-    walk(prev[k],chain_depth);
+    WalkChain(start,k,prev[k],chain_depth,best);
+
     if (k<hash_bits-1)
       continue;
 
@@ -186,9 +188,11 @@ void LTP::SearchLag()
     for (int q=k-hash_bits+1;q<=k;q++)
       key=(key<<1)|
           int((signs[q/word_bits]>>(q&word_mask))&1);
+
     // check fingerprints at hamming distance one
-    for (int i=0;i<hash_bits;i++)
-      walk(head[key^(1<<i)],neighbor_depth);
+    for (int i=0;i<hash_bits;i++) {
+      WalkChain(start,k,head[key^(1<<i)],neighbor_depth,best);
+    }
   }
 
   //no active lag
