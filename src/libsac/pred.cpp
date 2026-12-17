@@ -3,7 +3,7 @@
 
 Predictor::Predictor(Range r0,Range r1,const tparam &p)
 :p(p),nA(p.nA),nB(p.nB),nM0(p.nM0),nS0(p.nS0),nS1(p.nS1),
-ltp{LTP(0.01,0.17),LTP(0.01,0.17)},
+ltp{LTP(0.01,0.15),LTP(0.01,0.15)},
 ols{OLS(nA+nM0,p.k,p.lambda0,p.ols_nu0,p.beta_sum0,p.beta_pow0,p.beta_add0),
 OLS(nB+nS0+nS1,p.k,p.lambda1,p.ols_nu1,p.beta_sum1,p.beta_pow1,p.beta_add1)},
 lms{Cascade(r0,p.vn0,p.vmu0,p.vmudecay0,p.vpowdecay0,p.mu_mix0,p.mu_mix_beta0,p.lm_n,p.lm_alpha,p.proj_alpha0),
