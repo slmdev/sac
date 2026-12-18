@@ -8,6 +8,7 @@
 #include "blend.h"
 #include "ls.h"
 #include "rls.h"
+#include "ltp.h"
 #include "../common/utils.h"
 
 // horizontal blend of arbitrary number of (LS-)experts
@@ -84,10 +85,11 @@ class Cascade {
                double mu_mix,double mu_mix_beta,int lm_n,double lm_alpha,double proj_alpha,bool use_stereo=false)
     :r(r),
      n(vn.size()),
-     nstages(n+1+int(use_stereo)),
+     nstages(n+2+int(use_stereo)),
      p(nstages),bp(nstages),
      mix(make_mix(nstages,mu_mix,mu_mix_beta)),
      lm(lm_n,lm_alpha,0.95),
+     ltp(0.01,0.15),
      clms(n),
      p_alpha(proj_alpha)
     {
@@ -106,7 +108,8 @@ class Cascade {
           p[i]=clms[i]->Predict();
       if (stereo_p)
         p[n]=stereo_p->Predict(stereo_ref);
-      p[nstages-1]=lm.Predict();
+      p[nstages-2]=lm.Predict();
+      p[nstages-1]=ltp.Predict();
       //return blended prediction
       return (pred=mix.Predict(p));
     }
@@ -128,7 +131,8 @@ class Cascade {
       if (stereo_p)
           stereo_p->Update(stereo_ref,bp[n]);
 
-      lm.UpdateHist(bp[nstages-1]);
+      lm.UpdateHist(bp[nstages-2]);
+      ltp.Update(bp[nstages-1]);
 
       mix.Update(p,target);
     }
@@ -146,6 +150,7 @@ class Cascade {
     vec1D p,bp;
     BlendLS mix;
     RLS lm;
+    LTP ltp;
     std::vector<NLMS_Stream*> clms;
     std::optional<NLMS>stereo_p;
     span_cf64 stereo_ref{};

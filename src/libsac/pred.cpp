@@ -4,10 +4,6 @@
 Predictor::Predictor(Range r0,Range r1,const tparam &p)
 :p(p),nA(p.nA),nB(p.nB),nM0(p.nM0),nS0(p.nS0),nS1(p.nS1),
 
- ltp{
-   LTP(0.01,0.15),
-   LTP(0.01,0.15)},
-
  ols{
    WLS(nA+nM0,p.k,p.lambda0,p.ols_nu0,p.beta_sum0,p.beta_pow0,p.beta_add0),
    WLS(nB+nS0+nS1,p.k,p.lambda1,p.ols_nu1,p.beta_sum1,p.beta_pow1,p.beta_add1)
@@ -56,13 +52,11 @@ double Predictor::predict(int ch)
 {
   p_lpc[ch]=ols[ch].Predict();
   p_lms[ch]=lms[ch].Predict();
-  p_base[ch]= p_lpc[ch]+p_lms[ch];
-  return be[ch].Predict(p_base[ch]+ltp[ch].Predict());
+  return be[ch].Predict(p_lpc[ch]+p_lms[ch]);
 }
 
 void Predictor::update(int ch,double val)
 {
-  ltp[ch].Update(val-p_base[ch]);
   ols[ch].Update(val);
   lms[ch].Update(val-p_lpc[ch]);
 

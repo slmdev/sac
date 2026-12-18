@@ -89,14 +89,33 @@ class BlendExp
     std::vector <Stats> rsum;
 };
 
-class Blend4 {
+namespace weights {
+  struct Pow4 {
+    double operator()(double r) const noexcept {
+      const double r2=r*r;
+      const double r4=r2*r2;
+      return r4;
+    }
+  };
+  struct Pow6 {
+    double operator()(double r) const noexcept {
+      const double r2=r*r;
+      const double r4=r2*r2;
+      const double r6=r4*r2;
+      return r6;
+    }
+  };
+}
+
+class Blend {
   static constexpr double eps=1E-8;
   public:
   struct Input {
     double prediction;
     double mae;
   };
-  static double Predict(std::span<const Input> inputs)
+template <class W>
+  static double Predict(std::span<const Input> inputs,const W& w)
   {
     if (inputs.empty())
       return 0.0;
@@ -110,10 +129,7 @@ class Blend4 {
     double total=0.0;
     for (auto x:inputs) {
       const double r=(best+eps)/(x.mae+eps);
-      const double r2=r*r;
-      const double r4=r2*r2;
-      //const double r6=r4*r2;
-      const double weight=r4;
+      const double weight=w(r);
       sum+=weight*x.prediction;
       total+=weight;
     }

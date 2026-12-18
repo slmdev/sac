@@ -34,14 +34,14 @@ double LTP::Predict()
   if (active.empty())
     return 0.0;
 
-  std::array<Blend4::Input,num_filters> inputs{};
+  std::array<Blend::Input,num_filters> inputs{};
   std::size_t n=0;
   for(;n<active.size();n++) {
     const auto &f=active[n];
     inputs[n] = {PredictLMS(f,t),f.mae.Get()};
   }
   //blended prediction over all filters, sum w=1
-  double px=Blend4::Predict({inputs.data(),n});
+  double px=Blend::Predict({inputs.data(),n},weights::Pow4{});
   //return a*px
   return adapt_scale.Predict(px);
 }
