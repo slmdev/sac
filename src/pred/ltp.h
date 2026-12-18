@@ -69,7 +69,7 @@ public:
   using Candidates=std::array<Candidate, num_filters>;
   LTP(double mu,double min_corr);
   double Predict();
-  void Update(double val);
+  void Update(double val,double val_ref);
 private:
   void TestLag(int d,int start,Candidates& best,bool is_active=false) const;
   void WalkChain(int start,int k,int j,int depth,Candidates& best);

@@ -46,7 +46,7 @@ double LTP::Predict()
   return adapt_scale.Predict(px);
 }
 
-void LTP::Update(double val)
+void LTP::Update(double val,double val_ref)
 {
   if (!active.empty()) {
     adapt_scale.Update(val);
@@ -54,13 +54,15 @@ void LTP::Update(double val)
       UpdateLMS(f,t,val);
   }
 
-  const uint64_t sign=val>0;
+  //detect periodicity on WLS residual
+  const uint64_t sign=val_ref>0;
   bits = (bits<<1)|sign;
   int key=bits & hash_mask;
   prev.push_back(head[key]);
   head[key]=t;
   const int shift = t & word_mask;
-  if (shift==0) signs.push_back(0);
+  if (shift==0)
+    signs.push_back(0);
   signs.back()|=sign<<shift;
   src.push_back(val);
   ++t;

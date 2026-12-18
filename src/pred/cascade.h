@@ -132,7 +132,7 @@ class Cascade {
           stereo_p->Update(stereo_ref,bp[n]);
 
       lm.UpdateHist(bp[nstages-2]);
-      ltp.Update(bp[nstages-1]);
+      ltp.Update(bp[nstages-1],target);
 
       mix.Update(p,target);
     }
