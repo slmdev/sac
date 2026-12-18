@@ -3,20 +3,21 @@
 
 #include <algorithm>
 #include <cmath>
+#include "../common/utils.h"
 
 // scale adaption y=a*p
 // using 1D weighted least squares + regularization towards unity
 // weighting w=(floor + |error|)^beta_pow
 class AdaptiveScale {
-  static constexpr double floor=0.5;
   static constexpr double max_scale=1.5;
   static constexpr double eps=1E-8;
 
-  double lambda,beta_pow,rho;
+  double lambda,rho,beta_pow,beta_floor;
   double xx=0.0,xy=0.0,px=0.0,pm=0.0;
   public:
-    AdaptiveScale(double lambda,double beta_pow=0.0,double rho=0.0)
-    :lambda(lambda),beta_pow(beta_pow),rho(rho)
+    AdaptiveScale(double lambda,double rho=0.0,double beta_pow=0.0,double beta_floor=0.5)
+    :lambda(lambda),rho(rho),
+     beta_pow(beta_pow),beta_floor(beta_floor)
     {
     }
     void Reset() {
@@ -34,7 +35,7 @@ class AdaptiveScale {
     void Update(double val) {
       const double error=std::abs(val-pm);
       // generalized IRLS step, beta_pow=0->L2, beta_pow=1->L1
-      const double c=std::pow(error+floor,-beta_pow);
+      const double c=std::pow(error+beta_floor,-beta_pow);
       UpdateCov(val,c);
     }
    private:
@@ -44,6 +45,35 @@ class AdaptiveScale {
       xy=lambda*xy+ff*(px*val);
       xx=lambda*xx+ff*(px*px);
     }
+};
+
+class AdaptiveProjection {
+  static constexpr double eps=1E-8;
+
+  double saved=0.0;
+  double total=0.0;
+  double lambda,scale;
+public:
+  AdaptiveProjection(double lambda,double scale=2.0)
+  :lambda(lambda),scale(scale)
+  {
+
+  }
+  double Predict(double pred) const
+  {
+    const double gain=std::clamp(
+      scale*saved/(total+eps),0.0,1.0);
+    return gain*pred;
+  }
+
+  void Update(double pred,double target)
+  {
+    const double improvement=
+      std::abs(target)-std::abs(target-pred);
+
+    saved=lambda*saved+improvement;
+    total=lambda*total+std::abs(pred);
+  }
 };
 
 #endif

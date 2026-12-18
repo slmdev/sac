@@ -11,7 +11,7 @@ static constexpr auto contains = [](const auto& list, int lag) {
 
 LTP::LTP(double mu,double min_corr)
 :head(hash_size,-1),
- adapt_scale(0.99,0.5,0.15),
+ adapt_scale(0.99,0.25,0.5),
  mu(mu*taps),
  min_score(static_cast<int>(min_corr*W+0.5))
 {
@@ -46,16 +46,17 @@ double LTP::Predict()
   return adapt_scale.Predict(px);
 }
 
-void LTP::Update(double val,double val_ref)
+void LTP::Update(double val,double target)
 {
   if (!active.empty()) {
-    adapt_scale.Update(val);
+    adapt_scale.Update(target);
+
     for (auto &f:active)
-      UpdateLMS(f,t,val);
+      UpdateLMS(f,t,target);
   }
 
   //detect periodicity on WLS residual
-  const uint64_t sign=val_ref>0;
+  const uint64_t sign=val>0;
   bits = (bits<<1)|sign;
   int key=bits & hash_mask;
   prev.push_back(head[key]);
@@ -65,6 +66,7 @@ void LTP::Update(double val,double val_ref)
     signs.push_back(0);
   signs.back()|=sign<<shift;
   src.push_back(val);
+  ptarget[t%W]=target;
   ++t;
 }
 
@@ -224,6 +226,6 @@ void LTP::SearchLag()
     auto &f=active.emplace_back(c.lag);
 
     for (int k=start;k<t;k++)
-      UpdateLMS(f,k,src[k]);
+      UpdateLMS(f,k,ptarget[k%W]);
   }
 }

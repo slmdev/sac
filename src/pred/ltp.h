@@ -85,6 +85,7 @@ private:
   std::array<double,taps>gain{};
 
   std::vector<Filter> active;
+  std::array<double,W> ptarget{};
   AdaptiveScale adapt_scale;
 
   double mu;

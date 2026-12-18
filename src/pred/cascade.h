@@ -85,11 +85,12 @@ class Cascade {
                double mu_mix,double mu_mix_beta,int lm_n,double lm_alpha,double proj_alpha,bool use_stereo=false)
     :r(r),
      n(vn.size()),
-     nstages(n+2+int(use_stereo)),
+     nstages(n+1+int(use_stereo)),
      p(nstages),bp(nstages),
      mix(make_mix(nstages,mu_mix,mu_mix_beta)),
      lm(lm_n,lm_alpha,0.95),
      ltp(0.01,0.15),
+     adapt_proj(0.99,2.0),
      clms(n),
      p_alpha(proj_alpha)
     {
@@ -104,24 +105,34 @@ class Cascade {
     }
     double Predict()
     {
+      p_ltp=ltp.Predict();
+
       for (int i=0;i<n;i++)
           p[i]=clms[i]->Predict();
       if (stereo_p)
         p[n]=stereo_p->Predict(stereo_ref);
-      p[nstages-2]=lm.Predict();
-      p[nstages-1]=ltp.Predict();
+      p.back()=lm.Predict();
       //return blended prediction
-      return (pred=mix.Predict(p));
+      pred=mix.Predict(p);
+      return p_ltp+pred;
     }
-    void Update(const double target)
+    void Update(double target)
     {
+      const double ltp_target=target-pred;
+      ltp.Update(target,ltp_target);
+
+      const double proj=adapt_proj.Predict(p_ltp);
+      adapt_proj.Update(p_ltp,ltp_target);
+
+      //train cascade
+      const double train=target-proj;
       //project residuals
-      double p_prefix=0.0;
+      double p_prefix=0;
       for (int i=0;i<nstages;i++)
       {
         //target for stage i
         double px=(1.0-p_alpha)*p_prefix+p_alpha*pred;
-        bp[i]=target-std::clamp(px,(double)r.lo,(double)r.hi);
+        bp[i]=train-std::clamp(px,(double)r.lo,(double)r.hi);
         p_prefix+=mix.GetWeight(i)*p[i];
       }
 
@@ -131,14 +142,13 @@ class Cascade {
       if (stereo_p)
           stereo_p->Update(stereo_ref,bp[n]);
 
-      lm.UpdateHist(bp[nstages-2]);
-      ltp.Update(bp[nstages-1],target);
+      lm.UpdateHist(bp.back());
 
-      mix.Update(p,target);
+      mix.Update(p,target-p_ltp);
     }
     void SetStereoRef(span_cf64 sref) {stereo_ref=sref;};
     bool HasStereo() const {return stereo_p.has_value();}
-    double StereoTarget() const {return bp[nstages-2];};
+    double StereoTarget() const {return bp.back();};
 
     ~Cascade()
     {
@@ -151,11 +161,12 @@ class Cascade {
     BlendLS mix;
     RLS lm;
     LTP ltp;
+    AdaptiveProjection adapt_proj;
     std::vector<NLMS_Stream*> clms;
     std::optional<NLMS>stereo_p;
     span_cf64 stereo_ref{};
     double p_alpha;
-    double pred=0.0;
+    double pred=0.0,p_ltp=0.0;
 };
 
 #endif
