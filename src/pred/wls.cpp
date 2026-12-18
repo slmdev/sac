@@ -1,10 +1,10 @@
-#include "ols.h"
+#include "wls.h"
 
 //#define INIT_COV
 
-//ordinary least squares using cholesky decomposition
-//on a (weighted) covariance matrix estimate of input vectors
-OLS::OLS(int n,int kmax,double lambda,double nu,double beta_sum,double beta_pow,double beta_add)
+//weighted least squares (WLS) using cholesky/LDL^T decomposition
+//covariance matrix is an error weighted estimate of input vectors
+WLS::WLS(int n,int kmax,double lambda,double nu,double beta_sum,double beta_pow,double beta_add)
 :x(n),
 decomp(n),
 w(n),b(n),mcov(n,vec1D(n)),
@@ -19,22 +19,14 @@ pred(0.)
   #endif
 }
 
-double OLS::Predict()
+double WLS::Predict()
 {
   return (pred=slmath::dot(x,w));
 }
 
-void OLS::Update(double val)
+void WLS::UpdateCov(double val,double c)
 {
-  //running geometric sum of absolute prediction error
-  const double e=val-pred;
-  esum.Update(fabs(e));
-
-  //generalized IRLS step, beta_pow=0->L2, beta_pow=1->L1
-  const double c=pow(esum.Get()+beta_add,-beta_pow);
   const double ff=(1.0-lambda)*c;
-
-  // update estimate of covariance matrix
   for (int j=0;j<n;j++) {
     const double xj=x[j];
     // only update lower triangular
@@ -43,6 +35,19 @@ void OLS::Update(double val)
 
     b[j]=lambda*b[j]+ff*(xj*val);
   }
+}
+
+void WLS::Update(double val)
+{
+  //running geometric sum of absolute prediction error
+  const double e=val-pred;
+  esum.Update(fabs(e));
+
+  //generalized IRLS step, beta_pow=0->L2, beta_pow=1->L1
+  const double c=pow(esum.Get()+beta_add,-beta_pow);
+// update estimate of covariance matrix
+  UpdateCov(val,c);
+
   km++;
   if (km>=kmax) {
     if (decomp.Factor(mcov,nu))

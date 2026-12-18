@@ -2,6 +2,8 @@
 #define CASCADE_H
 
 #include <memory>
+#include <array>
+#include <optional>
 #include "nlms.h"
 #include "blend.h"
 #include "ls.h"
@@ -75,25 +77,36 @@ struct Range {
 
 class Cascade {
   public:
+    static constexpr int stereo_taps=32;
+
     Cascade(Range r,const std::vector<int> &vn,const std::vector<double>&vmu,
                const std::vector<double>&vmudecay,const std::vector<double> &vpowdecay,
-               double mu_mix,double mu_mix_beta,int lm_n,double lm_alpha,double proj_alpha)
+               double mu_mix,double mu_mix_beta,int lm_n,double lm_alpha,double proj_alpha,bool use_stereo=false)
     :r(r),
-     n(vn.size()),p(n+1),bp(n+1),
-     mix(make_mix(n+1,mu_mix,mu_mix_beta)),
+     n(vn.size()),
+     nstages(n+1+int(use_stereo)),
+     p(nstages),bp(nstages),
+     mix(make_mix(nstages,mu_mix,mu_mix_beta)),
      lm(lm_n,lm_alpha,0.95),
      clms(n),
      p_alpha(proj_alpha)
     {
       for (int i=0;i<n;i++)
         clms[i]=new NLMS_Stream(vn[i],vmu[i],vmudecay[i],vpowdecay[i]);
-      pred=0.0;
+      if (use_stereo)
+        stereo_p.emplace(stereo_taps,
+                         0.10/stereo_taps,//mu
+                         0.1,//mu-shape
+                         0.0);//pow-decay
+
     }
     double Predict()
     {
       for (int i=0;i<n;i++)
           p[i]=clms[i]->Predict();
-      p[n]=lm.Predict();
+      if (stereo_p)
+        p[n]=stereo_p->Predict(stereo_ref);
+      p[nstages-1]=lm.Predict();
       //return blended prediction
       return (pred=mix.Predict(p));
     }
@@ -101,7 +114,7 @@ class Cascade {
     {
       //project residuals
       double p_prefix=0.0;
-      for (int i=0;i<=n;i++)
+      for (int i=0;i<nstages;i++)
       {
         //target for stage i
         double px=(1.0-p_alpha)*p_prefix+p_alpha*pred;
@@ -111,22 +124,33 @@ class Cascade {
 
       for (int i=0;i<n; i++)
         clms[i]->Update(bp[i]);
-      lm.UpdateHist(bp[n]);
+
+      if (stereo_p)
+          stereo_p->Update(stereo_ref,bp[n]);
+
+      lm.UpdateHist(bp[nstages-1]);
 
       mix.Update(p,target);
     }
+    void SetStereoRef(span_cf64 sref) {stereo_ref=sref;};
+    bool HasStereo() const {return stereo_p.has_value();}
+    double LastTarget() const {return bp[nstages-1];};
+
     ~Cascade()
     {
       for (int i=0;i<n;i++) delete clms[i];
     }
   private:
     Range r;
-    int n;
+    int n,nstages;
     vec1D p,bp;
     BlendLS mix;
     RLS lm;
     std::vector<NLMS_Stream*> clms;
-    double p_alpha,pred;
+    std::optional<NLMS>stereo_p;
+    span_cf64 stereo_ref{};
+    double p_alpha;
+    double pred=0.0;
 };
 
 #endif

@@ -6,7 +6,7 @@
 
 #include "../pred/ls.h"
 #include "../pred/cascade.h"
-#include "../pred/ols.h"
+#include "../pred/wls.h"
 #include "../pred/bias.h"
 
 class Predictor {
@@ -41,7 +41,9 @@ class Predictor {
     LTP ltp[2];
     double p_base[2]{};
 
-    OLS ols[2];
+    RollBuffer2<double> ref_errors{Cascade::stereo_taps};
+
+    WLS ols[2];
     Cascade lms[2];
     BiasEstimator be[2];
     double p_lpc[2],p_lms[2];
