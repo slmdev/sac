@@ -138,7 +138,7 @@ class Cascade {
     }
     void SetStereoRef(span_cf64 sref) {stereo_ref=sref;};
     bool HasStereo() const {return stereo_p.has_value();}
-    double LastTarget() const {return bp[nstages-1];};
+    double StereoTarget() const {return bp[nstages-2];};
 
     ~Cascade()
     {

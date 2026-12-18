@@ -61,7 +61,7 @@ void Predictor::update(int ch,double val)
   lms[ch].Update(val-p_lpc[ch]);
 
   if (ch==0 && lms[1].HasStereo())
-    ref_errors.push(lms[0].LastTarget());
+    ref_errors.push(lms[0].StereoTarget());
 
   be[ch].Update(val);
 }
