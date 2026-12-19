@@ -29,8 +29,11 @@ class NLMS
     }
     void Update(span_cf64 x,double val)
     {
+      const double err=val-pred;
       const double spow=slmath::calc_s2pow(x,powtab);
-      const double wgrad=mu*(val-pred)*sum_powtab/(spow+SACCfg::NLMS_POW_EPS);
+      const double denom=std::max(spow,err*err)+SACCfg::NLMS_POW_EPS;
+      const double wgrad=mu*err*sum_powtab/denom;
+
       for (int i=0;i<n;i++) {
         w[i]+=mutab[i]*(wgrad*x[i]);
         if constexpr(SACCfg::NLMS_CLAMPW)
