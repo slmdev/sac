@@ -8,10 +8,9 @@ WLS::WLS(int n,int kmax,double lambda,double nu,double beta_sum,double beta_pow,
 :x(n),
 decomp(n),
 w(n),b(n),mcov(n,vec1D(n)),
-n(n),kmax(kmax),lambda(lambda),nu((1.0-lambda)*nu),
+n(n),kmax(kmax),lambda(lambda),nu(nu),
 beta_pow(beta_pow),beta_add(beta_add),
-esum(beta_sum),
-pred(0.)
+esum(beta_sum),e2sum(lambda)
 {
   km=0;
   #ifdef INIT_COV
@@ -47,10 +46,12 @@ void WLS::Update(double val)
   const double c=pow(esum.Get()+beta_add,-beta_pow);
 // update estimate of covariance matrix
   UpdateCov(val,c);
+  e2sum.Update(c*e*e);
 
   km++;
   if (km>=kmax) {
-    if (decomp.Factor(mcov,nu))
+    const double ridge=1E-8+(1.0-lambda)*(nu*e2sum.Get());
+    if (decomp.Factor(mcov,ridge))
       decomp.Solve(b,w);
     km=0;
   }

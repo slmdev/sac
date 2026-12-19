@@ -25,7 +25,8 @@ class WLS {
     double lambda,nu;
     double beta_pow,beta_add;
     RunSumGEO esum;
-    double pred;
+    RunSumEMA e2sum;
+    double pred=0;
 };
 
 #endif
