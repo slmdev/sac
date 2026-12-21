@@ -46,50 +46,84 @@ private:
   double scale_rate,bias_rate;
 };
 
+
 class SignModel {
-  static constexpr int N = 4096;
-  static constexpr double RATE = 0.015/double(N);
+
+  static constexpr std::array<int,3> lengths{16,128,4096};
+  static constexpr std::size_t MAX_LENGTH=lengths.back();
+
+  static constexpr double ETA=0.04;
   static constexpr double LOGIT_MAX=6.0;
   static constexpr double AMPLITUDE_MAX=4.0;
   static constexpr double BETA=0.5;
-  static constexpr double HALF_BETA=BETA/2.0;
-  static constexpr double INV_PSCALE=1.0/BM::PSCALE;
 
-  bool refine = false;
-  double amplitude = 0.0;
-  int p1 = BM::PSCALEh;
+  struct Expert {
+    std::vector<double,align_alloc<double>> w;
+    double eta=0.0;
+  };
+
+  RollBuffer2<double> past{MAX_LENGTH};
+  std::array<Expert,lengths.size()> experts;
+  LogMixer mixer{int(lengths.size())};
+  std::array<int,lengths.size()> p{};
+
+  double amplitude=0.0;
 public:
-  SignModel():past(N),weights(N){};
+  SignModel()
+  {
+    for (std::size_t i=0;i<experts.size();++i) {
+      std::size_t flen=lengths[i];
+      experts[i].w.resize(flen);
+      experts[i].eta = ETA/flen;
+    }
+  }
+
   int Predict(int prefix,double mean)
   {
-    refine = prefix != 0;
-    if (!refine)
+    if (!prefix) {
+      amplitude=0.0;
       return BM::PSCALEh;
-
-    amplitude = std::min(AMPLITUDE_MAX,
-      (2.0*prefix+BETA)/(mean + HALF_BETA));
-
-    const double dot = slmath::dot(weights,past.get_span());
-    const double z = std::clamp(amplitude*dot,-LOGIT_MAX,LOGIT_MAX);
-
-    p1 = myDomain.Inv(static_cast<int>(std::lround(z * BM::LSCALE)));
-    return p1;
-  }
-  void Update(int bit)
-  {
-    double x=0.0;
-    if (refine) {
-      const double error = bit - double(p1)*INV_PSCALE;
-      const double step = RATE * error * amplitude;
-      for (int j=0;j<N;j++)
-          weights[j] += step * past[j];
-      x=double(2*bit-1)*amplitude;
     }
-    past.push(x);
+
+    amplitude=std::min(AMPLITUDE_MAX,
+      (2.0*prefix+BETA)/(mean+BETA/2.0));
+
+    const auto hist=past.get_span();
+    for (std::size_t i=0;i<experts.size();++i)
+    {
+      auto &e=experts[i];
+      auto x=hist.first(e.w.size());
+
+      const double sum=slmath::dot(e.w,x);
+      const double z=std::clamp(amplitude*sum,-LOGIT_MAX,LOGIT_MAX);
+      p[i]=myDomain.Inv(int(std::lround(z*BM::LSCALE)));
+    }
+    return mixer.Predict(p);
   }
-private:
-  RollBuffer2<double> past;
-  std::vector<double,align_alloc<double>> weights{};
+
+  void Update(int bit,int mix_rate)
+  {
+
+    if (amplitude!=0.0) {
+
+      mixer.Update(bit,mix_rate);
+
+      const double *x=past.data();
+      for (std::size_t i=0;i<experts.size();i++)
+      {
+        auto &e=experts[i];
+        //1.0/(1.0+std::exp(-e.z));
+        const double prob=p[i]/double(BM::PSCALE);
+        const double step=e.eta*(bit-prob)*amplitude;
+
+        double *w=e.w.data();
+        const std::size_t n=e.w.size();
+        for (std::size_t j=0;j<n;++j)
+          w[j]+=step*x[j];
+      }
+    }
+    past.push(bit?amplitude:-amplitude);
+  }
 };
 
 namespace LaplaceModel

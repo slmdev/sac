@@ -87,6 +87,8 @@ class BitplaneCoder {
   static constexpr int mix_rate      =BM::MixerRate(0.0035);
   static constexpr int mix_rate_final=BM::MixerRate(0.005);
   static constexpr int mix_rate_msse =BM::MixerRate(0.0025);
+  static constexpr int mix_rate_sign =BM::MixerRate(0.05);
+
 
   static constexpr double clm_rate=0.005;
 

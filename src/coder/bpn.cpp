@@ -331,7 +331,7 @@ void BitplaneCoder::Run(Coder &&code,int32_t *buf)
         else if (s.zero_run<max_run) s.zero_run++;
         if (s.sig_run<max_run) s.sig_run++;
       }
-      if (bpn==0) sign_model.Update(bit);
+      if (bpn==0) sign_model.Update(bit,mix_rate_sign);
       s.bhist=(s.bhist<<1)|bit;
       phist->update(bit,limit_p);
       pl.update(bit,limit_p);
