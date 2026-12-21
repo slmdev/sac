@@ -13,7 +13,7 @@ LTP::LTP(double mu,double min_corr)
 :head(hash_size,-1),
  adapt_scale(0.99,0.25,0.5),
  mu(mu*taps),
- min_score(static_cast<int>(min_corr*W+0.5))
+ min_score(static_cast<int>(min_corr*WSIZE+0.5))
 {
   active.reserve(num_filters);
 
@@ -28,7 +28,7 @@ LTP::LTP(double mu,double min_corr)
 
 double LTP::Predict()
 {
-  if (t>=W && t%step==0)
+  if (t>=WSIZE && t%step==0)
     SearchLag();
 
   if (active.empty())
@@ -66,7 +66,7 @@ void LTP::Update(double val,double target)
     signs.push_back(0);
   signs.back()|=sign<<shift;
   src.push_back(val);
-  ptarget[t%W]=target;
+  ptarget[t&WMASK]=target;
   ++t;
 }
 
@@ -94,6 +94,68 @@ void LTP::UpdateLMS(Filter &f,int k,double target)
     f.w[i]+=error_step*gain[i]*x[i];
 }
 
+//score against prediction target
+double LTP::DirectScore(int start,int d) const
+{
+  //src at lag
+  const double *x=src.data()+start-d;
+  //const double *y=src.data()+start;
+  double xx=epsilon;
+  double xy=0.0;
+  double xs=0.0;
+  for (int i=0;i<WSIZE;i++) {
+    const double y=ptarget[(start+i)&WMASK];
+    const double s=src[start+i];
+    const double w=(i+1.0)/WSIZE;
+    //const double w=std::exp2(-(WSIZE-1-i)/(WSIZE/4));
+    const double wx=w*x[i];
+    xx+=wx*x[i];
+    xy+=wx*y;
+    xs+=wx*s; //current src
+  }
+
+  if constexpr(corr_type==Corr::Waveform)
+    return xs*xs/xx;
+  else if constexpr(corr_type==Corr::Target)
+    return xy*xy/xx;
+  else //geometric mean of both
+    return std::abs(xy*xs)/xx;
+}
+
+void LTP::Rerank(int start,Candidates &best) const
+{
+  // number of candidates <= num_filters?
+  if (std::ranges::count_if(best,
+      [](auto c){return c.lag!=0;})<=num_filters)
+    return;
+  Candidates selected{};
+
+  std::array<double,num_filters> scores{};
+  scores.fill(-1.0);
+  for (const auto c:best) {
+    if (!c.lag)
+      break;
+    double s=DirectScore(start,c.lag);
+    if constexpr(replace_rerank>0.0) {
+      if (contains(active,c.lag))
+        s*=(1.0+replace_rerank);
+    }
+
+    if (s<=scores.back())
+      continue;
+
+    int i=num_filters-1;
+    while (i>0 && s>scores[i-1]) {
+      scores[i]=scores[i-1];
+      selected[i]=selected[i-1];
+      --i;
+    }
+    scores[i] = s;
+    selected[i]=c;
+  }
+  best=selected;
+}
+
 int LTP::SignCorrelation(int start,int d) const
 {
   const uint64_t *a=&signs[start/word_bits];
@@ -110,11 +172,10 @@ int LTP::SignCorrelation(int start,int d) const
 
     diff+=std::popcount(a[i]^v);
   }
-  return std::abs(W-2*diff);
+  return std::abs(WSIZE-2*diff);
 }
 
-void LTP::TestLag(int d,int start,std::array<Candidate,
-                  num_filters>& best,bool is_active) const
+void LTP::TestLag(int d,int start,Candidates& best,bool is_active) const
 {
   if (d < min_lag)
     return;
@@ -136,7 +197,7 @@ void LTP::TestLag(int d,int start,std::array<Candidate,
     return;
 
   //insert into descending order
-  int i=num_filters-1;
+  int i=num_candidates-1;
   while (i>0 && s>best[i-1].score) {
     best[i]=best[i-1];
     --i;
@@ -163,7 +224,7 @@ void LTP::WalkChain(int start,int k,int j,int depth,Candidates& best)
 
 void LTP::SearchLag()
 {
-  const int start=t-W;
+  const int start=t-WSIZE;
   Candidates best{};
 
   // eval existing lags first
@@ -203,6 +264,9 @@ void LTP::SearchLag()
         WalkChain(start,k,head[key^(1<<i)^(1<<j)],neighbor_depth2,best);
   }
 
+  //select best candidates using sample correlation
+  Rerank(start,best);
+
   //no active lag
   if (!best.front().lag) {
     active.clear();
@@ -226,6 +290,6 @@ void LTP::SearchLag()
     auto &f=active.emplace_back(c.lag);
 
     for (int k=start;k<t;k++)
-      UpdateLMS(f,k,ptarget[k%W]);
+      UpdateLMS(f,k,ptarget[k&WMASK]);
   }
 }
