@@ -122,6 +122,27 @@ double LTP::DirectScore(int start,int d) const
     return std::abs(xy*xs)/xx;
 }
 
+int LTP::SignCorrelation(int start,int d) const
+{
+  const uint64_t *a=&signs[start/word_bits];
+  const uint64_t *b=&signs[(start-d)/word_bits];
+
+  const int shift=(start-d)&word_mask;
+
+  int sum=0;
+
+  for (int i=0;i<num_words;i++) {
+    const uint64_t v=shift
+      ? (b[i]>>shift)|(b[i+1]<<(word_bits-shift))
+      : b[i];
+    //linear weighted
+    const int diff = std::popcount(a[i]^v);
+    const int corr = word_bits - 2*diff;
+    sum+=(i+1)*corr;
+  }
+  return 2*std::abs(sum)/(num_words+1);
+}
+
 void LTP::Rerank(int start,Candidates &best) const
 {
   // number of candidates <= num_filters?
@@ -154,25 +175,6 @@ void LTP::Rerank(int start,Candidates &best) const
     selected[i]=c;
   }
   best=selected;
-}
-
-int LTP::SignCorrelation(int start,int d) const
-{
-  const uint64_t *a=&signs[start/word_bits];
-  const uint64_t *b=&signs[(start-d)/word_bits];
-
-  const int shift=(start-d)&word_mask;
-
-  int diff=0;
-
-  for (int i=0;i<num_words;i++) {
-    const uint64_t v=shift
-      ? (b[i]>>shift)|(b[i+1]<<(word_bits-shift))
-      : b[i];
-
-    diff+=std::popcount(a[i]^v);
-  }
-  return std::abs(WSIZE-2*diff);
 }
 
 void LTP::TestLag(int d,int start,Candidates& best,bool is_active) const
