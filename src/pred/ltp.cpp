@@ -12,18 +12,10 @@ static constexpr auto contains = [](const auto& list, int lag) {
 LTP::LTP(double mu,double min_corr)
 :head(hash_size,-1),
  adapt_scale(0.99,0.25,0.5),
- mu(mu*taps),
+ nlms_mu(mu),
  min_score(static_cast<int>(min_corr*WSIZE+0.5))
 {
   active.reserve(num_filters);
-
-  for (int i=0;i<taps;i++) {
-    const int d=std::abs(i-radius);
-    if constexpr(pow_decay)
-      gain[i]=pow(g_decay,d);
-    else //linear
-      gain[i]=1.0/(1.0+g_decay*d);
-  }
 }
 
 double LTP::Predict()
@@ -36,9 +28,8 @@ double LTP::Predict()
 
   std::array<Blend::Input,num_filters> inputs{};
   std::size_t n=0;
-  for(;n<active.size();n++) {
-    const auto &f=active[n];
-    inputs[n] = {PredictLMS(f,t),f.mae.Get()};
+  for(auto &f:active) {
+    inputs[n++] = {f.Predict(src.data()+t),f.mae.Get()};
   }
   //blended prediction over all filters, sum w=1
   double px=Blend::Predict({inputs.data(),n},weights::Pow4{});
@@ -52,7 +43,7 @@ void LTP::Update(double val,double target)
     adapt_scale.Update(target);
 
     for (auto &f:active)
-      UpdateLMS(f,t,target);
+      f.Update(src.data()+t,target);
   }
 
   //detect periodicity on WLS residual
@@ -68,30 +59,6 @@ void LTP::Update(double val,double target)
   src.push_back(val);
   ptarget[t&WMASK]=target;
   ++t;
-}
-
-double LTP::PredictLMS(const Filter &f,int k) const
-{
-  const double *x=&src[k-f.lag-radius];
-  double sum=0;
-  for (int i=0;i<taps;i++)
-    sum+=f.w[i]*x[i];
-  return sum;
-}
-
-void LTP::UpdateLMS(Filter &f,int k,double target)
-{
-  const double *x=&src[k-f.lag-radius];
-  double pow=epsilon;
-  for (int i=0;i<taps;i++)
-    pow+=x[i]*x[i];
-  const double error=target-PredictLMS(f,k);
-  //update filter performance
-  f.mae.Update(std::abs(error));
-  //update filter weights
-  double error_step=mu*error/(pow+g_kappa*error*error);
-  for (int i=0;i<taps;i++)
-    f.w[i]+=error_step*gain[i]*x[i];
 }
 
 //score against prediction target
@@ -181,7 +148,7 @@ void LTP::TestLag(int d,int start,Candidates& best,bool is_active) const
 {
   if (d < min_lag)
     return;
-  if (d>start-radius)
+  if (d>start-LagModel::radius)
     return;
   //d is already a candidate
   if (contains(best,d))
@@ -209,7 +176,7 @@ void LTP::TestLag(int d,int start,Candidates& best,bool is_active) const
 
 void LTP::WalkChain(int start,int k,int j,int depth,Candidates& best)
 {
-  const int max_lag=start-radius;
+  const int max_lag=start-LagModel::radius;
   // skip entries newer than the anchor
   while (j>=k)
     j=prev[j];
@@ -277,7 +244,7 @@ void LTP::SearchLag()
   }
 
   // remove filters whose lag is no longer selected by best
-  std::erase_if(active,[&](const Filter &f) {
+  std::erase_if(active,[&](const LagModel &f) {
     return !contains(best,f.lag);
   });
 
@@ -289,9 +256,12 @@ void LTP::SearchLag()
     if (contains(active,c.lag))
       continue;
 
-    auto &f=active.emplace_back(c.lag);
+    auto &f=active.emplace_back(c.lag,nlms_mu);
 
-    for (int k=start;k<t;k++)
-      UpdateLMS(f,k,ptarget[k&WMASK]);
+    for (int k=start;k<t;k++) {
+      const double *x=&src[k];
+      f.Predict(x);
+      f.Update(x,ptarget[k&WMASK]);
+    }
   }
 }

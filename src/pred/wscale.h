@@ -50,19 +50,18 @@ class AdaptiveScale {
 class AdaptiveProjection {
   static constexpr double eps=1E-8;
 
-  double saved=0.0;
-  double total=0.0;
-  double lambda,scale;
+  RunSumGEO saved,total;
+  double scale;
 public:
   AdaptiveProjection(double lambda,double scale=2.0)
-  :lambda(lambda),scale(scale)
+  :saved(lambda),total(lambda),scale(scale)
   {
 
   }
   double Predict(double pred) const
   {
     const double gain=std::clamp(
-      scale*saved/(total+eps),0.0,1.0);
+      scale*saved.Get()/(total.Get()+eps),0.0,1.0);
     return gain*pred;
   }
 
@@ -71,8 +70,8 @@ public:
     const double improvement=
       std::abs(target)-std::abs(target-pred);
 
-    saved=lambda*saved+improvement;
-    total=lambda*total+std::abs(pred);
+    saved.Update(improvement);
+    total.Update(std::abs(pred));
   }
 };
 

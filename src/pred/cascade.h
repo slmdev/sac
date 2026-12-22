@@ -89,8 +89,8 @@ class Cascade {
      p(nstages),bp(nstages),
      mix(make_mix(nstages,mu_mix,mu_mix_beta)),
      lm(lm_n,lm_alpha,0.95),
-     ltp(0.01,0.15),
-     adapt_proj(0.99,2.0),
+     ltp(0.13,0.15),
+     adapt_proj(0.999,2.0),
      clms(n),
      p_alpha(proj_alpha)
     {
