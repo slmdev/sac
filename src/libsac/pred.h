@@ -22,10 +22,11 @@ class Predictor {
       double beta_sum1,beta_pow1,beta_add1;
       int ch_ref;
       double bias_mu0,bias_mu1;
-      int bias_scale0,bias_scale1;
+      double bias_decay0,bias_decay1;
       int lm_n;
       double lm_alpha;
       double proj_alpha0,proj_alpha1;
+      double ltp_nlms_mu,ltp_min_corr;
     };
     explicit Predictor(Range r0,Range r1,const tparam &p);
 

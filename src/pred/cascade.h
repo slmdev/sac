@@ -82,14 +82,14 @@ class Cascade {
 
     Cascade(Range r,const std::vector<int> &vn,const std::vector<double>&vmu,
                const std::vector<double>&vmudecay,const std::vector<double> &vpowdecay,
-               double mu_mix,double mu_mix_beta,int lm_n,double lm_alpha,double proj_alpha,bool use_stereo=false)
+               double mu_mix,double mu_mix_beta,int lm_n,double lm_alpha,double proj_alpha,double ltp_nlms_mu,double ltp_min_corr,bool use_stereo=false)
     :r(r),
      n(vn.size()),
      nstages(n+1+int(use_stereo)),
      p(nstages),bp(nstages),
      mix(make_mix(nstages,mu_mix,mu_mix_beta)),
      lm(lm_n,lm_alpha,0.95),
-     ltp(0.13,0.99,0.15),
+     ltp(ltp_nlms_mu,0.99,ltp_min_corr),
      adapt_proj(0.999,2.0),
      clms(n),
      p_alpha(proj_alpha)

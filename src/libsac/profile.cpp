@@ -8,7 +8,7 @@ int SacProfile::LoadBaseProfile()
   const double def_shape=0.0;
   SacProfile &profile=*this;
 
-  profile.Init(58);
+  profile.Init(60);
 
   profile.Set(0,0.99,0.9999,0.998);
   profile.Set(1,0.01,10.0,1.5);
@@ -74,10 +74,9 @@ int SacProfile::LoadBaseProfile()
   profile.Set(41,1,10,4); //stage-5 lm
   profile.Set(42,0.1,10.0,5); // shape parameter gamma
 
-  profile.Set(43,0.001,0.005,0.0015);//bc-mu0
-  profile.Set(44,0.001,0.005,0.0015);//bc-mu1
-
-  profile.Set(45,4,10,5);//bias scale in bits
+  profile.Set(43,0.0001,0.001,0.0005);//bias mu0
+  profile.Set(44,0.0001,0.001,0.0005);//bias mu1
+  profile.Set(45,0.9,0.999,0.99);//bias decay
 
   profile.Set(46,0.0,max_shape,def_shape); // mu_decay
   profile.Set(47,0.0,max_shape,def_shape); // mu_decay
@@ -86,6 +85,9 @@ int SacProfile::LoadBaseProfile()
   profile.Set(50,0.0,1.0,0.8); //pow_decay
   profile.Set(51,0.0,1.0,0.8); //pow_decay
   profile.Set(52,0.0,1.0,0.8); //pow_decay
+
+  profile.Set(58,0.01,1.0,0.13); //ltp nlms_mu
+  profile.Set(59,0.05,0.5,0.15); //ltp min_corr
 
   return profile.coefs.size();
 }

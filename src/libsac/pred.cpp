@@ -10,13 +10,13 @@ Predictor::Predictor(Range r0,Range r1,const tparam &p)
  },
 
  lms{
-   Cascade(r0,p.vn0,p.vmu0,p.vmudecay0,p.vpowdecay0,p.mu_mix0,p.mu_mix_beta0,p.lm_n,p.lm_alpha,p.proj_alpha0),
-   Cascade(r1,p.vn1,p.vmu1,p.vmudecay1,p.vpowdecay1,p.mu_mix1,p.mu_mix_beta1,p.lm_n,p.lm_alpha,p.proj_alpha1,false)
+   Cascade(r0,p.vn0,p.vmu0,p.vmudecay0,p.vpowdecay0,p.mu_mix0,p.mu_mix_beta0,p.lm_n,p.lm_alpha,p.proj_alpha0,p.ltp_nlms_mu,p.ltp_min_corr),
+   Cascade(r1,p.vn1,p.vmu1,p.vmudecay1,p.vpowdecay1,p.mu_mix1,p.mu_mix_beta1,p.lm_n,p.lm_alpha,p.proj_alpha1,p.ltp_nlms_mu,p.ltp_min_corr,false)
  },
 
  be{
-   BiasEstimator(p.bias_mu0,p.bias_scale0),
-   BiasEstimator(p.bias_mu1,p.bias_scale1)
+   BiasEstimator(p.bias_mu0,p.bias_decay0),
+   BiasEstimator(p.bias_mu1,p.bias_decay1)
  }
 {
   for (int i=0;i<2;i++)

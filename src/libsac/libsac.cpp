@@ -85,7 +85,10 @@ void FrameCoder::SetParam(Predictor::tparam &param,const SacProfile &profile,boo
   param.bias_mu0=profile.Get(43);
   param.bias_mu1=profile.Get(44);
 
-  param.bias_scale0=param.bias_scale1=std::round(profile.Get(45));
+  param.bias_decay0=param.bias_decay1=profile.Get(45);
+
+  param.ltp_nlms_mu=profile.Get(58);
+  param.ltp_min_corr=profile.Get(59);
 
   param.ch_ref=0;
   if (param.nS1 < 0) {
@@ -385,9 +388,10 @@ void FrameCoder::PrintProfile(SacProfile &profile)
     std::cout << "mu mix mu " << param.mu_mix0 << " " << param.mu_mix1 << '\n';
     std::cout << "mu mix beta " << param.mu_mix_beta0 << " " << param.mu_mix_beta1 << '\n';
     std::cout << "ch-ref " << param.ch_ref << "\n";
-    std::cout << "bias mu " << param.bias_mu0 << ", " << param.bias_mu1 << " scale " << (1<<param.bias_scale0) << ' ' << (1<<param.bias_scale1) << '\n';
+    std::cout << "bias mu " << param.bias_mu0 << ", " << param.bias_mu1 << " scale " << param.bias_decay0 << ' ' << param.bias_decay1 << '\n';
     std::cout << "lm " << param.lm_n << " gamma " << param.lm_alpha << '\n';
     std::cout << "proj alpha " << param.proj_alpha0 << " " << param.proj_alpha1 << '\n';
+    std::cout << "ltp nlms_mu " << param.ltp_nlms_mu << " min_corr " << param.ltp_min_corr << '\n';
 }
 
 double FrameCoder::GetCost(const CostFunction *func,const tch_samples &samples,std::size_t samples_to_optimize) const
@@ -527,9 +531,13 @@ void FrameCoder::Predict()
     // optimize all params
     std::vector<int>lparam_base(base_profile.coefs.size());
     std::iota(std::begin(lparam_base),std::end(lparam_base),0);
-    #if 1
+    #if 1 //don't optimize p_alpha
       std::erase(lparam_base,56);
       std::erase(lparam_base,57);
+    #endif
+    #if 1 //don't optimize ltp param
+      std::erase(lparam_base,58);
+      std::erase(lparam_base,59);
     #endif
     Optimize(cfg.ocfg,base_profile,lparam_base);
   }

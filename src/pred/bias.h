@@ -3,177 +3,77 @@
 
 #include "../global.h"
 #include "../common/utils.h"
-#include "ls.h"
-
-#define BIAS_ROUND_PRED 1
-#define BIAS_MIX_N 3
-#define BIAS_MIX_NUMCTX 4
-#define BIAS_MIX 0
-#define BIAS_NAVG 5
-
-using LS_mix = LS_ADA<Loss::L1,LSInitType::Zero>;
+#include "mlp.h"
 
 class BiasEstimator {
-  class CntAvg {
-    struct bias_cnt {
-      double cnt;
-      double val;
-    };
-    public:
-      CntAvg(int nb_scale=5,int freq0=4)
-      :nscale(1<<nb_scale)
-      {
-         bias.cnt=freq0;
-         bias.val=0.0;
-      }
-      double get() const
-      {
-        return bias.val/double(bias.cnt);
-      }
-      void update(double delta,double w) {
-        bias.val+=w*delta;
-        bias.cnt+=w;
-        if (bias.cnt>=nscale) {
-          bias.val*=0.5;
-          bias.cnt*=0.5;
-        }
-      }
-    private:
-      const int nscale;
-      bias_cnt bias;
-  };
+  static constexpr int order = 8;
+  static constexpr int ninputs = order+2;
+  static constexpr int nhidden=8;
 
-  public:
-    BiasEstimator(double lms_mu=0.003,int nb_scale=5,double nd_sigma=0.5,double nd_lambda=0.998)
-    :
-    #if BIAS_MIX == 0
-      mix_ada(BIAS_MIX_NUMCTX,SSLMS(BIAS_MIX_N,lms_mu)),
-    #elif BIAS_MIX == 1
-      mix_ada(BIAS_MIX_NUMCTX,LS_mix(BIAS_MIX_N,lms_mu)),
-    #endif
-    hist_input(8),hist_delta(8),pt(BIAS_MIX_N),
-    cnt0(1<<6,CntAvg(nb_scale)),
-    cnt1(1<<6,CntAvg(nb_scale)),
-    cnt2(1<<6,CntAvg(nb_scale)),
-    sigma(nd_sigma),
-    run_mv(nd_lambda)
-    {
-      ctx0=ctx1=ctx2=mix_ctx=0;
-      px=pbias=0.0;
+  MLP::StateMLP<MLP::LinearActivation> net;
+  std::array<double,order> previous{};
+  std::array<double,order> difference{};
+  std::array<double,order> magnitude{};
+
+  double e0=0,e1=0;
+  double err_ma=0.0;
+  double base=0,scale=1;
+
+  static double Squash(double v,double s) { return v/(s+std::abs(v)); }
+  static void Observe(double &ma,double v) { ma+=(std::abs(v)-ma)/32.0; }
+
+public:
+  explicit BiasEstimator(double mu=0.0005,double mdecay=0.99)
+  :net(ninputs,nhidden,false,false,MLP::Loss::L1,MLP::RMSProp{mu,mdecay})
+  {
+  }
+
+  // Call either Correction or Predict once, then Update once per sample.
+  double Correction(double prediction) {
+    base=prediction;
+    scale=1.0+err_ma;
+
+    std::array<double,ninputs> state;
+
+    // Previous prediction errors
+    state[0]=Squash(e0,scale);
+    state[1]=Squash(e1,scale);
+
+    // Successive backward differences
+    double d=base;
+    for(int i=0;i<order;i++) {
+      d-=previous[i];
+      difference[i]=d;
+      state[i+2]=Squash(d,1.0+magnitude[i]);
     }
-    void CalcContext(double p)
-    {
-      int b0=hist_input[0]>p?0:1;
-      //int b1=((hist_input[0]+hist_input[1])/2.0)>p?0:1;
+    return scale*net.Predict(state);
+  }
 
-      int b2=hist_delta[0]<0?0:1;
-      int b3=hist_delta[1]<0?0:1;
-      int b4=hist_delta[2]<0?0:1;
-      //int b42=hist_delta[3]<0?0:1;
-      int b5=hist_delta[1]<hist_delta[0]?0:1;
-      int b6=hist_delta[2]<hist_delta[1]?0:1;
-      int b7=hist_delta[3]<hist_delta[2]?0:1;
-      int b8=hist_delta[4]<hist_delta[3]?0:1;
+  double Predict(double prediction)
+  {
+    return prediction+Correction(prediction);
+  }
 
-      int b9=(fabs(hist_delta[0]))>32?0:1;
-      int b10=2*hist_input[0]-hist_input[1]>p?0:1;
-      int b11=3*hist_input[0]-3*hist_input[1]+hist_input[2]>p?0:1;
+  void Update(double sample) {
+    const double error=sample-base;
+    net.Update(error/scale);
 
-      double sum=0;
-      for (int i=0;i<BIAS_NAVG;i++)
-        sum+=fabs(hist_delta[i]);
-      sum /= static_cast<double>(BIAS_NAVG);
+    // Update prediction error history
+    e1=e0;
+    e0=error;
+    Observe(err_ma,error);
 
-      int t=0;
-      if (sum>512) t=2;
-      //else if (sum>128) t=2;
-      else if (sum>32) t=1;
+    // Update difference history using actual samples
+    double d=sample;
+    for(int i=0;i<order;i++) {
+      const double last=previous[i];
+      previous[i]=d;
+      d-=last;
 
-      ctx0=0;
-      ctx0+=b0<<0;
-      ctx0+=b2<<1;
-      ctx0+=b9<<2;
-      ctx0+=b10<<3;
-      ctx0+=b11<<4;
-
-      ctx1=0;
-      ctx1+=b2<<0;
-      ctx1+=b3<<1;
-      ctx1+=b4<<2;
-      //ctx1+=t<<3;
-
-      ctx2=0;
-      ctx2+=b5<<0;
-      ctx2+=b6<<1;
-      ctx2+=b7<<2;
-      ctx2+=b8<<3;
-      //ctx2+=mix_ctx<<4;
-
-      mix_ctx=t;
+      Observe(magnitude[i],difference[i]);
     }
-    double Predict(double pred)
-    {
-      px=pred;
-
-      CalcContext(pred);
-
-      pt[0]=cnt0[ctx0].get();
-      pt[1]=cnt1[ctx1].get();
-      pt[2]=cnt2[ctx2].get();
-      pbias=mix_ada[mix_ctx].Predict(pt);
-
-      return px+pbias;
-    }
-    void Update(double val) {
-      #ifdef BIAS_ROUND_PRED
-        const double delta=val-std::round(px);
-      #else
-        const double delta=val-px;
-      #endif
-      miscUtils::RollBack(hist_input,val);
-      miscUtils::RollBack(hist_delta,delta);
-
-      const auto [mean,var] = run_mv.Get();
-
-      #if 0
-        //gaussian hard gating
-        const double q=sigma*sqrt(var);
-        const double lb=mean-q;
-        const double ub=mean+q;
-        if ( (delta>lb) && (delta<ub))
-        {
-          cnt0[ctx0].update(delta,1.0);
-          cnt1[ctx1].update(delta,1.0);
-          cnt2[ctx2].update(delta,1.0);
-        }
-      #else
-        //gaussian soft gating
-        double diff=delta-mean;
-        double z=diff*diff/(var+1E-5);
-        double w=std::exp(-sigma*z);
-
-        cnt0[ctx0].update(delta,w);
-        cnt1[ctx1].update(delta,w);
-        cnt2[ctx2].update(delta,w);
-      #endif
-
-      run_mv.Update(delta);
-      mix_ada[mix_ctx].Update(pt,delta-pbias);
-    }
-  private:
-    #if BIAS_MIX == 0
-      std::vector<SSLMS> mix_ada;
-    #elif BIAS_MIX == 1
-      std::vector<LS_mix> mix_ada;
-    #endif
-    vec1D hist_input,hist_delta,pt;
-    int ctx0,ctx1,ctx2,mix_ctx;
-    double px,pbias;
-    std::vector<CntAvg> cnt0,cnt1,cnt2;
-    const double sigma;
-    RunMeanVar run_mv;
+  }
 };
 
-
-#endif // BIAS_H
+#endif
 
