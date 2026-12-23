@@ -3,6 +3,9 @@
 
 #include "../common/utils.h"
 #include "nlms.h"
+#include "wls.h"
+#include "blend.h"
+#include "wscale.h"
 
 class LagModel {
   static constexpr double loss_decay=31.0/32.0;
@@ -11,22 +14,44 @@ class LagModel {
   static_assert(nlms_taps>0 && nlms_taps%2==1);
   public:
     static constexpr int radius=nlms_radius;
-    explicit LagModel(int d,double nlms_mu)
-    :lag(d),nlms(nlms_taps,nlms_mu)
+    explicit LagModel(int d,double nlms_mu,double wls_lambda)
+    :lag(d),
+     nlms(nlms_taps,nlms_mu),
+     wls(3,4,wls_lambda,1.5)
     {};
-    double Predict(const double *src)
+    double Predict(const double *input)
     {
-      const double p1=nlms.Predict(src-lag);
-      return (pred=p1);
+      const double *x=input-lag;
+      //value, slope and curvature
+      wls.x[0]=x[0];
+      wls.x[1]=0.5*(x[1]-x[-1]);
+      wls.x[2]=0.5*(x[1]+x[-1])-x[0];
+      p_nlms=nlms.Predict(x);
+      p_wls=wls.Predict();
+      std::array<Blend::Input,2> inputs{{
+        {p_nlms,mae_nlms.Get()},
+        {p_wls,mae_wls.Get()}
+      }};
+      const double px=Blend::Predict(inputs,weights::Pow6{});
+      return pred=px;
     }
     void Update(const double *src,double target)
     {
+      mae_nlms.Update(std::abs(target-p_nlms));
+      mae_wls.Update(std::abs(target-p_wls));
       mae.Update(std::abs(target-pred));
       nlms.Update(src-lag,target);
+      wls.Update(target);
     }
     int lag;
-    NLMSLag nlms;
     RunSumEMA mae{loss_decay};
+private:
+    NLMSLag nlms;
+    WLS wls;
+    RunSumEMA mae_nlms{loss_decay};
+    RunSumEMA mae_wls{loss_decay};
+    double p_nlms=0.0;
+    double p_wls=0.0;
     double pred=0.0;
 };
 

@@ -60,7 +60,7 @@ class LTP {
 
   public:
     using Candidates=std::array<Candidate, num_candidates>;
-    LTP(double mu,double min_corr);
+    LTP(double nlms_mu,double wls_lambda,double min_corr);
     double Predict();
     void Update(double val,double val_ref);
   private:
@@ -80,7 +80,7 @@ class LTP {
     std::array<double,WSIZE> ptarget{};
     AdaptiveScale adapt_scale;
 
-    double nlms_mu;
+    double mu,lambda;
     int min_score;
     uint64_t bits=0;
 

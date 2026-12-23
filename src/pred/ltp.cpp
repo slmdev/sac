@@ -9,10 +9,10 @@ static constexpr auto contains = [](const auto& list, int lag) {
   return std::ranges::any_of(list, [lag](const auto& x) {return x.lag == lag;});
 };
 
-LTP::LTP(double mu,double min_corr)
+LTP::LTP(double nlms_mu,double wls_lambda,double min_corr)
 :head(hash_size,-1),
  adapt_scale(0.99,0.25,0.5),
- nlms_mu(mu),
+ mu(nlms_mu),lambda(wls_lambda),
  min_score(static_cast<int>(min_corr*WSIZE+0.5))
 {
   active.reserve(num_filters);
@@ -256,7 +256,7 @@ void LTP::SearchLag()
     if (contains(active,c.lag))
       continue;
 
-    auto &f=active.emplace_back(c.lag,nlms_mu);
+    auto &f=active.emplace_back(c.lag,mu,lambda);
 
     for (int k=start;k<t;k++) {
       const double *x=&src[k];
