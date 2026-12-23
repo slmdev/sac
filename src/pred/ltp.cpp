@@ -96,17 +96,16 @@ int LTP::SignCorrelation(int start,int d) const
 
   const int shift=(start-d)&word_mask;
 
-  int sum=0;
-
+  uint64_t diff=0;
   for (int i=0;i<num_words;i++) {
     const uint64_t v=shift
       ? (b[i]>>shift)|(b[i+1]<<(word_bits-shift))
       : b[i];
     //linear weighted
-    const int diff = std::popcount(a[i]^v);
-    const int corr = word_bits - 2*diff;
-    sum+=(i+1)*corr;
+    diff+=uint64_t(i+1)*std::popcount(a[i]^v);
   }
+  constexpr int max_sum = word_bits*num_words*(num_words+1)/2;
+  const int sum=max_sum - 2*int(diff);
   return 2*std::abs(sum)/(num_words+1);
 }
 
@@ -150,9 +149,6 @@ void LTP::TestLag(int d,int start,Candidates& best,bool is_active) const
     return;
   if (d>start-LagModel::radius)
     return;
-  //d is already a candidate
-  if (contains(best,d))
-    return;
 
   int s=SignCorrelation(start,d);
 
@@ -163,6 +159,10 @@ void LTP::TestLag(int d,int start,Candidates& best,bool is_active) const
   s+=is_active?replace_margin:0;
   //reject if worse than current worst
   if (s<=best.back().score)
+    return;
+
+  //d is already a candidate
+  if (contains(best,d))
     return;
 
   //insert into descending order
@@ -181,13 +181,16 @@ void LTP::WalkChain(int start,int k,int j,int depth,Candidates& best)
   while (j>=k)
     j=prev[j];
 
-  for (;j>=0 && depth>0;j=prev[j],--depth)
+  while (j>=0 && depth>0)
   {
     const int d=k-j;
     if (d>max_lag)
       break;
 
     TestLag(d,start,best);
+    if (--depth==0)
+      break;
+    j=prev[j];
   }
 }
 
