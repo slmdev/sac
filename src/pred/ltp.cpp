@@ -145,11 +145,6 @@ void LTP::Rerank(int start,Candidates &best) const
 
 void LTP::TestLag(int d,int start,Candidates& best,bool is_active) const
 {
-  if (d < min_lag)
-    return;
-  if (d>start-LagModel::radius)
-    return;
-
   int s=SignCorrelation(start,d);
 
   //lower threshold
@@ -178,7 +173,7 @@ void LTP::WalkChain(int start,int k,int j,int depth,Candidates& best)
 {
   const int max_lag=start-LagModel::radius;
   // skip entries newer than the anchor
-  while (j>=k)
+  while (j>=0 && k-j<min_lag)
     j=prev[j];
 
   while (j>=0 && depth>0)
@@ -188,6 +183,7 @@ void LTP::WalkChain(int start,int k,int j,int depth,Candidates& best)
       break;
 
     TestLag(d,start,best);
+
     if (--depth==0)
       break;
     j=prev[j];
