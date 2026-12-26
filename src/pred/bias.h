@@ -19,7 +19,7 @@ class BiasEstimator {
   double err_ma=0.0;
   double base=0,scale=1;
 
-  static double Squash(double v,double s) { return v/(s+std::abs(v)); }
+  //static double Squash(double v,double s) { return v/(s+std::abs(v)); }
   static void Observe(double &ma,double v) { ma+=(std::abs(v)-ma)/32.0; }
 
 public:
@@ -28,7 +28,6 @@ public:
   {
   }
 
-  // Call either Correction or Predict once, then Update once per sample.
   double Correction(double prediction) {
     base=prediction;
     scale=1.0+err_ma;
@@ -36,16 +35,23 @@ public:
     std::array<double,ninputs> state;
 
     // Previous prediction errors
-    state[0]=Squash(e0,scale);
-    state[1]=Squash(e1,scale);
+    state[0]=e0/scale;
+    state[1]=e1/scale;
 
     // Successive backward differences
     double d=base;
     for(int i=0;i<order;i++) {
       d-=previous[i];
       difference[i]=d;
-      state[i+2]=Squash(d,1.0+magnitude[i]);
+      state[i+2]=d/(1.0+magnitude[i]);
     }
+    //regularized RMSNorm
+    double energy=0.0;
+    for (double v:state)
+      energy+=v*v;
+    const double rms=std::sqrt(1.0+energy/ninputs);
+    for (double &v:state)
+      v/=rms;
     return scale*net.Predict(state);
   }
 
