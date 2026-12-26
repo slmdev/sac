@@ -16,7 +16,7 @@ class LagModel {
     static constexpr int radius=nlms_radius;
     explicit LagModel(int d,double nlms_mu,double wls_lambda)
     :lag(d),
-     nlms(nlms_taps,nlms_mu),
+     nlms(nlms_taps,nlms_radius,nlms_mu),
      wls(3,4,wls_lambda,1.5)
     {};
     double Predict(const double *input)
@@ -46,7 +46,7 @@ class LagModel {
     int lag;
     RunSumEMA mae{loss_decay};
 private:
-    NLMSLag nlms;
+    NLMSCenter nlms;
     WLS wls;
     RunSumEMA mae_nlms{loss_decay};
     RunSumEMA mae_wls{loss_decay};

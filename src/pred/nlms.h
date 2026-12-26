@@ -74,57 +74,59 @@ public:
   }
 };
 
-//Symmetric version for LTP
-class NLMSLag {
-  static constexpr bool pow_decay=true;
-  static constexpr double epsilon=100.0;
-  //mu-decay over abs(i-radius)
-  static constexpr double g_decay=0.70;
-  //regularization step=mu*e/(pow+g_kappa*e*e)
-  static constexpr double g_kappa=0.20;
+//Centered NLMS for LTP
+class NLMSCenter {
   public:
-    NLMSLag(int n,double mu)
-    :n(n),radius(n/2),mu(mu)
+    enum class DecayType {Pow,Rat};
+    //decay = mu-decay over abs(i-radius)
+    //kappa=regularization strength with step=mu*e/(pow+kappa*e*e)
+    NLMSCenter(int n,int center,double mu,DecayType decay_type=DecayType::Pow,double mu_decay=0.70,double kappa=0.20,double eps=100.0)
+    :n(n),center(center),
+     mu(mu),kappa(kappa),eps(eps)
     {
-      if (n%2!=1)
-        throw std::invalid_argument("filter length must be odd\n");
-
+      if (n<=0 || center<0 || center>=n)
+        throw std::invalid_argument("require 0 <= center < n");
       w.resize(n);
       gain.resize(n);
-
       for (int i=0;i<n;i++) {
-        const int d=std::abs(i-radius);
-        if constexpr(pow_decay)
-          gain[i]=pow(g_decay,d);
-        else //linear
-          gain[i]=1.0/(1.0+g_decay*d);
+        const int d=std::abs(i-center);
+        switch (decay_type)
+        {
+          case DecayType::Pow:
+            gain[i]=std::pow(mu_decay,d);
+            break;
+          case DecayType::Rat:
+            gain[i]=1.0/(1.0+mu_decay*d);
+            break;
+        }
       }
     }
     double Predict(const double *input)
     {
-      const span_cf64 x{input-radius,w.size()};
+      const span_cf64 x{input-center,w.size()};
       return (pred=slmath::dot(x,w));
     }
     void Update(const double *input,double target)
     {
-      const double *x=input-radius;
+      const double *x=input-center;
       //input power^2
-      double pow=epsilon;
+      double pow=0.0;
       for (int i=0;i<n;i++)
         pow+=x[i]*x[i];
       //update filter weights
       const double error=target-pred;
-      const double denom=pow+g_kappa*(error*error);
+      const double denom=eps+pow+kappa*(error*error);
       const double error_step=mu*error/denom;
       for (int i=0;i<n;i++)
         w[i]+=error_step*gain[i]*x[i];
     }
   private:
-    int n,radius;
-    double mu;
+    int n,center;
+    double mu,kappa,eps;
     double pred=0.0;
     std::vector<double> w,gain;
 };
+
 
 #endif
 
