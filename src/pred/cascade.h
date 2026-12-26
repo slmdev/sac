@@ -69,8 +69,6 @@ make_mix(int n,double mu_mix,double mu_mix_beta)
     return p;
 }
 
-using StereoNLMS=NLMSNormalized<VectorSquash>;
-
 struct Range {
   int32_t lo,hi;
 };
@@ -100,9 +98,7 @@ class Cascade {
                          0.10/stereo_taps,//mu
                          0.1,//mu-shape
                          0.0);//pow-decay*/
-        stereo_p.emplace(
-          NLMSCenter(stereo_taps,stereo_center,0.10,NLMSCenter::DecayType::Pow,0.2),
-          0.999);
+        stereo_p.emplace(stereo_taps,stereo_center,0.10,0.99);
 
 
     }
@@ -142,9 +138,12 @@ class Cascade {
       for (int i=0;i<n; i++)
         clms[i]->Update(bp[i]);
 
-      if (stereo_p)
-          stereo_p->Update(stereo_ref,bp[n]);
-
+      if (stereo_p) {
+        //reference without p_alpha contribution
+        const double residual=target-p_ltp-pred;
+        const double contribution=mix.GetWeightRaw(n)*p[n];
+        stereo_p->Update(stereo_ref,residual+contribution);//leave-one-out
+      }
       lm.UpdateHist(bp.back());
 
       mix.Update(p,target-p_ltp);
@@ -166,7 +165,7 @@ class Cascade {
     LTP ltp;
     AdaptiveProjection adapt_proj;
     std::vector<NLMS_Stream*> clms;
-    std::optional<StereoNLMS>stereo_p;
+    std::optional<StereoModel>stereo_p;
     span_cf64 stereo_ref{};
     double p_alpha;
     double pred=0.0,p_ltp=0.0;

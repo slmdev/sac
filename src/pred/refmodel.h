@@ -1,5 +1,5 @@
-#ifndef LAGMODEL_H
-#define LAGMODEL_H
+#ifndef REFMODEL_H
+#define REFMODEL_H
 
 #include "../common/utils.h"
 #include "nlms.h"
@@ -53,6 +53,42 @@ private:
     double p_nlms=0.0;
     double p_wls=0.0;
     double pred=0.0;
+};
+
+class StereoModel {
+  static constexpr double loss_decay=31.0/32.0;
+  public:
+    explicit StereoModel(int n,int center,double nlms_mu,double wls_lambda)
+    :center(center),
+     nlms(n,center,nlms_mu,NLMSCenter::DecayType::Pow,0.2),
+     wls(1,1,wls_lambda,1.5)
+    {};
+    double Predict(span_cf64 x)
+    {
+      p_nlms = nlms.Predict(x);
+      wls.x[0]=x[center];
+      p_wls = wls.Predict();
+      std::array<Blend::Input,2> inputs{{
+        {p_nlms,mae_nlms.Get()},
+        {p_wls,mae_wls.Get()}
+      }};
+      return Blend::Predict(inputs,weights::Pow4{});
+    }
+    void Update(span_cf64 x,double target)
+    {
+      mae_nlms.Update(std::abs(target-p_nlms));
+      mae_wls.Update(std::abs(target-p_wls));
+      nlms.Update(x,target);
+      wls.Update(target);
+    }
+private:
+    int center;
+    NLMSCenter nlms;
+    WLS wls;
+    RunSumEMA mae_nlms{loss_decay};
+    RunSumEMA mae_wls{loss_decay};
+    double p_nlms=0.0;
+    double p_wls=0.0;
 };
 
 #endif

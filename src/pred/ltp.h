@@ -6,7 +6,7 @@
 #include <limits>
 #include <vector>
 #include <array>
-#include "lagmodel.h"
+#include "refmodel.h"
 #include "wscale.h"
 
 //Long Term Prediction

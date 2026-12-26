@@ -108,15 +108,12 @@ class NLMSCenter {
     }
     void Update(span_cf64 x,double target)
     {
+      const double error=target-pred;
       //input power^2
-      double pow=slmath::dot(x,x);
-      UpdateScaled(x,target-pred,pow,1.0);
-    }
-    void UpdateScaled(span_cf64 x,double error,double power,double scale)
-    {
+      const double power=slmath::dot(x,x);
       //update filter weights
-      const double denom=eps+scale*scale*power+kappa*(error*error);
-      const double error_step=mu*error*scale/denom;
+      const double denom=eps+power+kappa*(error*error);
+      const double error_step=mu*error/denom;
       for (int i=0;i<n;i++)
         w[i]+=error_step*gain[i]*x[i];
     }
@@ -125,53 +122,6 @@ class NLMSCenter {
     double mu,kappa,eps;
     double pred=0.0;
     std::vector<double> w,gain;
-};
-
-struct VectorSquash {
-  static double Gain(double rms,double s)
-  {
-    return s/(s+rms);
-  }
-};
-
-struct VectorRMSNorm {
-  static double Gain(double rms,double s)
-  {
-    return s/std::sqrt(s*s+rms*rms);
-  }
-};
-
-template<class Norm>
-class NLMSNormalized {
-  NLMSCenter filter;
-  RunSumEMA amplitude;
-
-  double power=0.0;
-  double scale=1.0;
-  double pred=0.0;
-
-public:
-  NLMSNormalized(NLMSCenter filter,double alpha)
-  :filter(std::move(filter)),
-   amplitude(alpha)
-  {}
-
-  double Predict(span_cf64 x)
-  {
-    power=slmath::dot(x,x);
-
-    const double rms=std::sqrt(power/x.size());
-    const double s=1.0+amplitude.Get();
-
-    scale=Norm::Gain(rms,s);
-    amplitude.Update(rms);
-    return (pred=scale*filter.Predict(x));
-  }
-
-  void Update(span_cf64 x,double target)
-  {
-    filter.UpdateScaled(x,target-pred,power,scale);
-  }
 };
 
 #endif
