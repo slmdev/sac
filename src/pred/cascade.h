@@ -66,11 +66,10 @@ make_mix(int n,double mu_mix,double mu_mix_beta)
     std::vector<std::unique_ptr<LS>> p;
     p.push_back(std::make_unique<LS_ADA<Loss::L1,LSInitType::Uniform>>(n,mu_mix,mu_mix_beta));
     p.push_back(std::make_unique<LS_ADA<Loss::L2,LSInitType::Uniform>>(n,mu_mix,mu_mix_beta));
-    //p.push_back(std::make_unique<LS_ADA<Loss::HBR<256.0>,LSInitType::Uniform>>(n,mu_mix,mu_mix_beta));
-    //p.push_back(std::make_unique<HM::HMix<Loss::L1,HM::Gate1<HM::Tanh>,HM::NoReg,2>>(n,mu_mix,mu_mix_beta));
-    //p.push_back(std::make_unique<HM::HMix<Loss::L2,HM::Gate1<HM::Tanh>,HM::NoReg,2>>(n,mu_mix,mu_mix_beta));
     return p;
 }
+
+using StereoNLMS=NLMSNormalized<VectorSquash>;
 
 struct Range {
   int32_t lo,hi;
@@ -82,10 +81,10 @@ class Cascade {
 
     Cascade(Range r,const std::vector<int> &vn,const std::vector<double>&vmu,
                const std::vector<double>&vmudecay,const std::vector<double> &vpowdecay,
-               double mu_mix,double mu_mix_beta,int lm_n,double lm_alpha,double proj_alpha,double ltp_nlms_mu,double ltp_min_corr,bool use_stereo=false)
+               double mu_mix,double mu_mix_beta,int lm_n,double lm_alpha,double proj_alpha,double ltp_nlms_mu,double ltp_min_corr,int stereo_center=-1)
     :r(r),
      n(vn.size()),
-     nstages(n+1+int(use_stereo)),
+     nstages(n+1+int(stereo_center>=0)),
      p(nstages),bp(nstages),
      mix(make_mix(nstages,mu_mix,mu_mix_beta)),
      lm(lm_n,lm_alpha,0.95),
@@ -96,11 +95,15 @@ class Cascade {
     {
       for (int i=0;i<n;i++)
         clms[i]=new NLMS_Stream(vn[i],vmu[i],vmudecay[i],vpowdecay[i]);
-      if (use_stereo)
-        stereo_p.emplace(stereo_taps,
+      if (stereo_center>=0)
+        /*stereo_p.emplace(stereo_taps,
                          0.10/stereo_taps,//mu
                          0.1,//mu-shape
-                         0.0);//pow-decay
+                         0.0);//pow-decay*/
+        stereo_p.emplace(
+          NLMSCenter(stereo_taps,stereo_center,0.10,NLMSCenter::DecayType::Pow,0.2),
+          0.999);
+
 
     }
     double Predict()
@@ -163,7 +166,7 @@ class Cascade {
     LTP ltp;
     AdaptiveProjection adapt_proj;
     std::vector<NLMS_Stream*> clms;
-    std::optional<NLMS>stereo_p;
+    std::optional<StereoNLMS>stereo_p;
     span_cf64 stereo_ref{};
     double p_alpha;
     double pred=0.0,p_ltp=0.0;

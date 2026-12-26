@@ -16,7 +16,7 @@ class LagModel {
     static constexpr int radius=nlms_radius;
     explicit LagModel(int d,double nlms_mu,double wls_lambda)
     :lag(d),
-     nlms(nlms_taps,nlms_radius,nlms_mu),
+     nlms(nlms_taps,nlms_radius,nlms_mu,NLMSCenter::DecayType::Pow,4.0),
      wls(3,4,wls_lambda,1.5)
     {};
     double Predict(const double *input)
@@ -26,7 +26,7 @@ class LagModel {
       wls.x[0]=x[0];
       wls.x[1]=0.5*(x[1]-x[-1]);
       wls.x[2]=0.5*(x[1]+x[-1])-x[0];
-      p_nlms=nlms.Predict(x);
+      p_nlms=nlms.Predict({x-nlms_radius,nlms_taps});
       p_wls=wls.Predict();
       std::array<Blend::Input,2> inputs{{
         {p_nlms,mae_nlms.Get()},
@@ -40,7 +40,7 @@ class LagModel {
       mae_nlms.Update(std::abs(target-p_nlms));
       mae_wls.Update(std::abs(target-p_wls));
       mae.Update(std::abs(target-pred));
-      nlms.Update(src-lag,target);
+      nlms.Update({src-lag-nlms_radius,nlms_taps},target);
       wls.Update(target);
     }
     int lag;

@@ -74,59 +74,105 @@ public:
   }
 };
 
-//Centered NLMS for LTP
+//Centered NLMS for LTP and Stereo
 class NLMSCenter {
   public:
     enum class DecayType {Pow,Rat};
     //decay = mu-decay over abs(i-radius)
     //kappa=regularization strength with step=mu*e/(pow+kappa*e*e)
-    NLMSCenter(int n,int center,double mu,DecayType decay_type=DecayType::Pow,double mu_decay=0.70,double kappa=0.20,double eps=100.0)
-    :n(n),center(center),
-     mu(mu),kappa(kappa),eps(eps)
+    NLMSCenter(int n,int center,double mu,DecayType decay_type=DecayType::Pow,double mu_shape=0.20,double kappa=0.20,double eps=100.0)
+    :n(n),mu(mu),kappa(kappa),eps(eps)
     {
       if (n<=0 || center<0 || center>=n)
         throw std::invalid_argument("require 0 <= center < n");
       w.resize(n);
       gain.resize(n);
+      const double r=std::exp(-mu_shape/n);
       for (int i=0;i<n;i++) {
         const int d=std::abs(i-center);
         switch (decay_type)
         {
           case DecayType::Pow:
-            gain[i]=std::pow(mu_decay,d);
+            gain[i]=std::pow(r,d);
             break;
           case DecayType::Rat:
-            gain[i]=1.0/(1.0+mu_decay*d);
+            gain[i]=1.0/(1.0+mu_shape*d/n);
             break;
         }
       }
     }
-    double Predict(const double *input)
+    //expects shifted input span
+    double Predict(span_cf64 x)
     {
-      const span_cf64 x{input-center,w.size()};
       return (pred=slmath::dot(x,w));
     }
-    void Update(const double *input,double target)
+    void Update(span_cf64 x,double target)
     {
-      const double *x=input-center;
       //input power^2
-      double pow=0.0;
-      for (int i=0;i<n;i++)
-        pow+=x[i]*x[i];
+      double pow=slmath::dot(x,x);
+      UpdateScaled(x,target-pred,pow,1.0);
+    }
+    void UpdateScaled(span_cf64 x,double error,double power,double scale)
+    {
       //update filter weights
-      const double error=target-pred;
-      const double denom=eps+pow+kappa*(error*error);
-      const double error_step=mu*error/denom;
+      const double denom=eps+scale*scale*power+kappa*(error*error);
+      const double error_step=mu*error*scale/denom;
       for (int i=0;i<n;i++)
         w[i]+=error_step*gain[i]*x[i];
     }
   private:
-    int n,center;
+    int n;
     double mu,kappa,eps;
     double pred=0.0;
     std::vector<double> w,gain;
 };
 
+struct VectorSquash {
+  static double Gain(double rms,double s)
+  {
+    return s/(s+rms);
+  }
+};
+
+struct VectorRMSNorm {
+  static double Gain(double rms,double s)
+  {
+    return s/std::sqrt(s*s+rms*rms);
+  }
+};
+
+template<class Norm>
+class NLMSNormalized {
+  NLMSCenter filter;
+  RunSumEMA amplitude;
+
+  double power=0.0;
+  double scale=1.0;
+  double pred=0.0;
+
+public:
+  NLMSNormalized(NLMSCenter filter,double alpha)
+  :filter(std::move(filter)),
+   amplitude(alpha)
+  {}
+
+  double Predict(span_cf64 x)
+  {
+    power=slmath::dot(x,x);
+
+    const double rms=std::sqrt(power/x.size());
+    const double s=1.0+amplitude.Get();
+
+    scale=Norm::Gain(rms,s);
+    amplitude.Update(rms);
+    return (pred=scale*filter.Predict(x));
+  }
+
+  void Update(span_cf64 x,double target)
+  {
+    filter.UpdateScaled(x,target-pred,power,scale);
+  }
+};
 
 #endif
 
