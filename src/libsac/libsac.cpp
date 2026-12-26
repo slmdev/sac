@@ -102,8 +102,8 @@ void FrameCoder::PredictFrame(const SacProfile &profile,tch_samples &error,int f
 
   Predictor::tparam param;
   SetParam(param,profile,optimize);
-  Range r0{.lo=framestats[0].minval,.hi=framestats[0].maxval};
-  Range r1=r0;if (numchannels_==2)r1={.lo=framestats[1].minval,.hi=framestats[1].maxval};
+  Cascade::Range r0{.lo=framestats[0].minval,.hi=framestats[0].maxval};
+  Cascade::Range r1=r0;if (numchannels_==2)r1={.lo=framestats[1].minval,.hi=framestats[1].maxval};
 
   Predictor pr(r0,r1,param);
 
@@ -152,8 +152,8 @@ void FrameCoder::UnpredictFrame(const SacProfile &profile,int numsamples)
 {
   Predictor::tparam param;
   SetParam(param,profile,false);
-  Range r0{.lo=framestats[0].minval,.hi=framestats[0].maxval};
-  Range r1=r0;if (numchannels_==2)r1={.lo=framestats[1].minval,.hi=framestats[1].maxval};
+  Cascade::Range r0{.lo=framestats[0].minval,.hi=framestats[0].maxval};
+  Cascade::Range r1=r0;if (numchannels_==2)r1={.lo=framestats[1].minval,.hi=framestats[1].maxval};
   Predictor pr(r0,r1,param);
 
   auto dprocess=[&](int ch_p,int ch,int32_t *dst,int idx) {

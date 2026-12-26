@@ -1,6 +1,8 @@
 #ifndef BLEND_H
 #define BLEND_H
 
+#include "../common/utils.h"
+
 template<class T>
 concept StatType = requires(T s, double v) {
     s.Update(v);

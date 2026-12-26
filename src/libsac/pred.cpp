@@ -1,7 +1,7 @@
 #include "pred.h"
 #include <cassert>
 
-Predictor::Predictor(Range r0,Range r1,const tparam &p)
+Predictor::Predictor(Cascade::Range r0,Cascade::Range r1,const tparam &p)
 :p(p),nA(p.nA),nB(p.nB),nM0(p.nM0),nS0(p.nS0),nS1(p.nS1),
 
  ols{

@@ -17,7 +17,7 @@ class LagModel {
     explicit LagModel(int d,double nlms_mu,double wls_lambda)
     :lag(d),
      nlms(nlms_taps,nlms_radius,nlms_mu,NLMSCenter::DecayType::Pow,4.0),
-     wls(3,4,wls_lambda,1.5)
+     wls(3,4,wls_lambda)
     {};
     double Predict(const double *input)
     {
@@ -61,7 +61,7 @@ class StereoModel {
     explicit StereoModel(int n,int center,double nlms_mu,double wls_lambda)
     :center(center),
      nlms(n,center,nlms_mu,NLMSCenter::DecayType::Pow,0.2),
-     wls(1,1,wls_lambda,1.5)
+     wls(1,1,wls_lambda)
     {};
     double Predict(span_cf64 x)
     {
@@ -72,7 +72,7 @@ class StereoModel {
         {p_nlms,mae_nlms.Get()},
         {p_wls,mae_wls.Get()}
       }};
-      return Blend::Predict(inputs,weights::Pow4{});
+      return Blend::Predict(inputs,weights::Pow6{});
     }
     void Update(span_cf64 x,double target)
     {

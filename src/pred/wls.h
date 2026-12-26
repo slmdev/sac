@@ -7,7 +7,7 @@
 
 class WLS {
   public:
-    WLS(int n,int kmax=1,double lambda=0.998,double nu=0.001,double beta_sum=0.6,double beta_pow=0.75,double beta_add=2);
+    WLS(int n,int kmax=1,double lambda=0.998,double nu=1.0,double beta_sum=0.0,double beta_pow=0.00,double beta_add=0.0);
     double Predict();
     void Update(double val);
     vec1D x;
