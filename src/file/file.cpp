@@ -26,10 +26,10 @@ int AudioFile::OpenWrite(const std::string &fname)
 void AudioFile::ReadData(std::vector <uint8_t>&data,size_t len)
 {
   if (data.size()<len) data.resize(len);
-  file.read(reinterpret_cast<char*>(&data[0]),len);
+  file.read(reinterpret_cast<char*>(data.data()),len);
 }
 
 void AudioFile::WriteData(const std::vector <uint8_t>&data,size_t len)
 {
-  file.write(reinterpret_cast<const char*>(&data[0]),len);
+  file.write(reinterpret_cast<const char*>(data.data()),len);
 }

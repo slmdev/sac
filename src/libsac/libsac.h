@@ -1,13 +1,27 @@
 #ifndef CODEC_H
 #define CODEC_H
 
+#include <array>
 #include "../file/wav.h"
 #include "../file/sac.h"
-#include "cost.h"
-#include "profile.h"
 #include "../opt/dds.h"
 #include "../opt/de.h"
 #include "../opt/cma.h"
+#include "cost.h"
+#include "profile.h"
+
+
+using BlockHeader=std::array<uint8_t,18>;
+
+struct EncodedFrame {
+  int numsamples=0;
+  std::vector<uint8_t> profile;
+  struct Channel {
+    BlockHeader header{};
+    BufIO data;
+  };
+  std::vector<Channel> channels;
+};
 
 class FrameCoder {
   public:
@@ -37,6 +51,7 @@ class FrameCoder {
       int verbose_level=0;
       int stereo_ms=0;
       int mt_mode=2;
+      int mt_frames=1;
       int adapt_block=1;
 
       toptim_cfg ocfg;
@@ -49,15 +64,15 @@ class FrameCoder {
     void Unpredict();
     void Encode();
     void Decode();
-    void WriteEncoded(AudioFile &fout);
-    void ReadEncoded(AudioFile &fin);
+    EncodedFrame TakeEncoded();
+    static void DecodeBlockHeader(const BlockHeader &header,SacProfile::FrameStats &framestats);
+    void LoadProfile(const std::vector<uint8_t> &buf) {DecodeProfile(base_profile,buf);};
+    int ProfileSize() const {return profile_size_bytes_;};
     std::vector <std::vector<int32_t>>samples,error,s2u_error,s2u_error_map,pred;
-    std::vector <BufIO> encoded,enc_temp1,enc_temp2;
+    std::vector <BufIO> encoded,enc_mapped_tmp;
     std::vector <SacProfile::FrameStats> framestats;
-
-    static int WriteBlockHeader(std::fstream &file, const std::vector<SacProfile::FrameStats> &framestats, int ch);
-    static int ReadBlockHeader(std::fstream &file, std::vector<SacProfile::FrameStats> &framestats, int ch);
   private:
+    void EncodeBlockHeader(BlockHeader &header,const SacProfile::FrameStats &framestats);
     void CnvError_S2U(const tch_samples &error,int numsamples);
     void SetParam(Predictor::tparam &param,const SacProfile &profile,bool optimize=false);
     void PrintProfile(SacProfile &profile);
@@ -97,6 +112,9 @@ class Codec {
     void DecodeFile(Sac &mySac,Wav &myWav);
     void ScanFrames(Sac &mySac);
   private:
+    static void ReadBlockHeader(Sac &file,SacProfile::FrameStats &stats);
+    void WriteFrame(Sac &file,EncodedFrame &frame);
+    void ReadFrame(Sac &file,FrameCoder &frame);
     std::vector<Codec::tsub_frame> Analyse(const std::vector <std::vector<int32_t>>&samples,int blocksamples,int min_frame_length,int samples_read);
     void PushState(std::vector<Codec::tsub_frame> &sub_frames,Codec::tsub_frame &curframe,int min_frame_length,int block_state,int samples_block);
     std::pair<double,double> AnalyseSparse(std::span<const int32_t> buf);

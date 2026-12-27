@@ -86,7 +86,7 @@ int Wav::ReadSamples(std::vector <std::vector <int32_t>>&data,int samplestoread)
   samplesleft-=samplesread;
   if (samplesread!=samplestoread) std::cerr << "warning: read over eof\n";
 
-  MD5::Update(&md5ctx, &filebuffer[0], bytestoread);
+  MD5::Update(&md5ctx, filebuffer.data(), bytesread);
 
   const int csize=blockalign/numchannels;
   // decode samples

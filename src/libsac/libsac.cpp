@@ -3,6 +3,8 @@
 #include <thread>
 #include <future>
 #include <syncstream>
+#include <deque>
+#include <stdexcept>
 
 #include "libsac.h"
 #include "pred.h"
@@ -32,8 +34,7 @@ FrameCoder::FrameCoder(int numchannels,int framesize,const tsac_cfg &cfg)
     s2u_error_map[i].resize(framesize);
   }
   encoded.resize(numchannels);
-  enc_temp1.resize(numchannels);
-  enc_temp2.resize(numchannels);
+  enc_mapped_tmp.resize(numchannels);
   numsamples_=0;
 }
 
@@ -230,11 +231,6 @@ int FrameCoder::EncodeMonoFrame_Mapped(int ch,int numsamples,BufIO &buf)
 
   BitplaneCoder bc(framestats[ch].maxbpn_map,numsamples);
 
-  #if 0
-    MapEncoder me(rc,framestats[ch].mymap.usedl,framestats[ch].mymap.usedh);
-    me.Encode();
-  #endif
-
   BMap bm(rc);
   auto &pcm=framestats[ch].pcm_map;
   BIntMap bmap(pcm.used,pcm.minval,pcm.maxval);
@@ -290,31 +286,27 @@ double FrameCoder::CalcRemapError(int ch, int numsamples)
 
 void FrameCoder::EncodeMonoFrame(int ch,int numsamples)
 {
-  if (cfg.sparse_pcm==0) {
-    EncodeMonoFrame_Normal(ch,numsamples,enc_temp1[ch]);
-    framestats[ch].enc_mapped=false;
-    encoded[ch]=enc_temp1[ch];
-  } else {
-    double r = CalcRemapError(ch,numsamples);
-    int size_normal=EncodeMonoFrame_Normal(ch,numsamples,enc_temp1[ch]);
-    framestats[ch].enc_mapped=false;
-    encoded[ch]=enc_temp1[ch];
+  framestats[ch].enc_mapped=false;
+  int size_normal=EncodeMonoFrame_Normal(ch,numsamples,encoded[ch]);
 
-    if (r > 1.05)
-    {
-      int size_mapped=EncodeMonoFrame_Mapped(ch,numsamples,enc_temp2[ch]);
-      if (size_mapped<size_normal)
-      {
-        if (cfg.verbose_level>0) {
-          std::osyncstream(std::cout)
-            << "  sparse frame ch" << ch << ": "
-            << size_normal << " -> " << size_mapped << " (" << (size_mapped-size_normal) << ")\n";
-        }
-        framestats[ch].enc_mapped=true;
-        encoded[ch]=enc_temp2[ch];
-      }
-    }
+  if (!cfg.sparse_pcm)
+    return;
+
+  double r = CalcRemapError(ch,numsamples);
+  if (r <= 1.05)
+    return;
+
+  int size_mapped=EncodeMonoFrame_Mapped(ch,numsamples,enc_mapped_tmp[ch]);
+  if (size_mapped>=size_normal)
+    return;
+
+  if (cfg.verbose_level>0) {
+    std::osyncstream(std::cout)
+    << "  sparse frame ch" << ch << ": "
+    << size_normal << " -> " << size_mapped << " (" << (size_mapped-size_normal) << ")\n";
   }
+  framestats[ch].enc_mapped=true;
+  std::swap(encoded[ch],enc_mapped_tmp[ch]);
 }
 
 void FrameCoder::DecodeMonoFrame(int ch,int numsamples)
@@ -330,22 +322,16 @@ void FrameCoder::DecodeMonoFrame(int ch,int numsamples)
     int maxv=framestats[ch].maxval + framestats[ch].mean;
     framestats[ch].pcm_map.SetRanges(minv,maxv);
 
-    #if 0
-      framestats[ch].mymap.Reset();
-      MapEncoder me(rc,framestats[ch].mymap.usedl,framestats[ch].mymap.usedh);
-      me.Decode();
-    #endif
+    BMap bm(rc);
+    auto &pcm=framestats[ch].pcm_map;
+    BIntMap bmap(pcm.used,pcm.minval,pcm.maxval);
+    BIntMap bmap_ref=(ch==0)
+    ?BIntMap()
+    :BIntMap(); //framestats[0].pcm_map.used,framestats[0].pcm_map.minval,framestats[0].pcm_map.maxval);
 
-      BMap bm(rc);
-      auto &pcm=framestats[ch].pcm_map;
-      BIntMap bmap(pcm.used,pcm.minval,pcm.maxval);
-      BIntMap bmap_ref=(ch==0)
-      ?BIntMap()
-      :BIntMap(); //framestats[0].pcm_map.used,framestats[0].pcm_map.minval,framestats[0].pcm_map.maxval);
+    bm.Decode(bmap,bmap_ref);
 
-      bm.Decode(bmap,bmap_ref);
-
-      pcm.BuildPrefixSums();
+    pcm.BuildPrefixSums();
   }
   BitplaneCoder bc(framestats[ch].maxbpn,numsamples);
   bc.Decode(rc.decode_p1,dst);
@@ -594,70 +580,55 @@ void FrameCoder::DecodeProfile(SacProfile &profile,const std::vector <uint8_t>&b
   }
 }
 
-int FrameCoder::WriteBlockHeader(std::fstream &file, const std::vector<SacProfile::FrameStats> &framestats,int ch)
+void FrameCoder::EncodeBlockHeader(BlockHeader &header,const SacProfile::FrameStats &framestats)
 {
-  uint8_t buf[32];
-  BitUtils::put32LH(buf,framestats[ch].blocksize);
-  BitUtils::put32LH(buf+4,static_cast<uint32_t>(framestats[ch].mean));
-  BitUtils::put32LH(buf+8,static_cast<uint32_t>(framestats[ch].minval));
-  BitUtils::put32LH(buf+12,static_cast<uint32_t>(framestats[ch].maxval));
+  uint8_t *buf=header.data();
+  BitUtils::put32LH(buf,framestats.blocksize);
+  BitUtils::put32LH(buf+4,static_cast<uint32_t>(framestats.mean));
+  BitUtils::put32LH(buf+8,static_cast<uint32_t>(framestats.minval));
+  BitUtils::put32LH(buf+12,static_cast<uint32_t>(framestats.maxval));
   uint16_t flag=0;
-  if (framestats[ch].enc_mapped) {
+  if (framestats.enc_mapped) {
     flag|=(1<<9);
-    flag|=framestats[ch].maxbpn_map;
+    flag|=framestats.maxbpn_map;
   } else {
-    flag|=framestats[ch].maxbpn;
+    flag|=framestats.maxbpn;
   }
   BitUtils::put16LH(buf+16,flag);
-  file.write(reinterpret_cast<char*>(buf),18);
-  return 18;
 }
 
-int FrameCoder::ReadBlockHeader(std::fstream &file, std::vector<SacProfile::FrameStats> &framestats,int ch)
+void FrameCoder::DecodeBlockHeader(const BlockHeader &header,SacProfile::FrameStats &framestats)
 {
-  uint8_t buf[32];
-  file.read(reinterpret_cast<char*>(buf),18);
+  const uint8_t *buf=header.data();
+  framestats.blocksize=BitUtils::get32LH(buf);
+  framestats.mean=static_cast<int32_t>(BitUtils::get32LH(buf+4));
+  framestats.minval=static_cast<int32_t>(BitUtils::get32LH(buf+8));
+  framestats.maxval=static_cast<int32_t>(BitUtils::get32LH(buf+12));
 
-  framestats[ch].blocksize=BitUtils::get32LH(buf);
-  framestats[ch].mean=static_cast<int32_t>(BitUtils::get32LH(buf+4));
-  framestats[ch].minval=static_cast<int32_t>(BitUtils::get32LH(buf+8));
-  framestats[ch].maxval=static_cast<int32_t>(BitUtils::get32LH(buf+12));
   uint16_t flag=BitUtils::get16LH(buf+16);
-  if (flag>>9) framestats[ch].enc_mapped=true;
-  else framestats[ch].enc_mapped=false;
-  framestats[ch].maxbpn=flag&0xff;
-  return 18;
+  framestats.enc_mapped=(flag>>9)!=0;
+  framestats.maxbpn=flag&0xff;
 }
 
-void FrameCoder::WriteEncoded(AudioFile &fout)
+
+EncodedFrame FrameCoder::TakeEncoded()
 {
-  uint8_t buf[12];
-  BitUtils::put32LH(buf,numsamples_);
-  fout.file.write(reinterpret_cast<char*>(buf),4);
-  std::vector <uint8_t>profile_buf(profile_size_bytes_);
-  EncodeProfile(base_profile,profile_buf);
-  fout.file.write(reinterpret_cast<char*>(&profile_buf[0]),profile_size_bytes_);
-  for (int ch=0;ch<numchannels_;ch++) {
+  EncodedFrame result;
+  result.numsamples=numsamples_;
+  result.profile.resize(profile_size_bytes_);
+  EncodeProfile(base_profile,result.profile);
+  result.channels.resize(numchannels_);
+
+  for (int ch=0;ch<numchannels_;ch++)
+  {
+    auto &channel = result.channels[ch];
     framestats[ch].blocksize = encoded[ch].GetBufPos();
-    WriteBlockHeader(fout.file, framestats, ch);
-    fout.WriteData(encoded[ch].GetBuf(),framestats[ch].blocksize);
+    EncodeBlockHeader(channel.header,framestats[ch]);
+    std::swap(channel.data,encoded[ch]);
   }
+  return result;
 }
 
-void FrameCoder::ReadEncoded(AudioFile &fin)
-{
-  uint8_t buf[8];
-  fin.file.read(reinterpret_cast<char*>(buf),4);
-  numsamples_=BitUtils::get32LH(buf);
-  std::vector <uint8_t>profile_buf(profile_size_bytes_);
-  fin.file.read(reinterpret_cast<char*>(&profile_buf[0]),profile_size_bytes_);
-  DecodeProfile(base_profile,profile_buf);
-
-  for (int ch=0;ch<numchannels_;ch++) {
-    ReadBlockHeader(fin.file, framestats, ch);
-    fin.ReadData(encoded[ch].GetBuf(),framestats[ch].blocksize);
-  }
-}
 
 double FrameCoder::AnalyseStereoChannel(int ch0, int ch1, int numsamples)
 {
@@ -717,6 +688,53 @@ void FrameCoder::AnalyseMonoChannel(int ch, int numsamples)
   }
 }
 
+void Codec::ReadBlockHeader(Sac &file,SacProfile::FrameStats &stats)
+{
+  BlockHeader header;
+  if (!file.file.read(reinterpret_cast<char*>(header.data()),header.size()))
+    throw std::runtime_error("incomplete channel header");
+
+  FrameCoder::DecodeBlockHeader(header,stats);
+}
+
+void Codec::WriteFrame(Sac &file,EncodedFrame &frame)
+{
+  uint8_t buf[4];
+  BitUtils::put32LH(buf,frame.numsamples);
+  file.file.write(reinterpret_cast<char*>(buf),4);
+  file.WriteData(frame.profile,frame.profile.size());
+  for (auto &channel:frame.channels) {
+    file.file.write(
+      reinterpret_cast<char*>(channel.header.data()),channel.header.size());
+    file.WriteData(channel.data.GetBuf(),channel.data.GetBufPos());
+  }
+}
+
+void Codec::ReadFrame(Sac &file,FrameCoder &frame)
+{
+  uint8_t buf[4];
+  if (!file.file.read(reinterpret_cast<char*>(buf),4))
+    throw std::runtime_error("incomplete frame header");
+
+  uint32_t n=BitUtils::get32LH(buf);//fix validate
+  if (n>file.mcfg.max_framesize)
+    throw std::runtime_error("invalid frame length");
+
+  frame.SetNumSamples(n);
+  std::vector<uint8_t> profile(frame.ProfileSize());
+  file.ReadData(profile,profile.size());
+  if (!file.file)
+    throw std::runtime_error("incomplete profile data");
+  frame.LoadProfile(profile);
+  for (int ch=0;ch<file.getNumChannels();ch++) {
+    auto &stats=frame.framestats[ch];
+    ReadBlockHeader(file,stats);
+    file.ReadData(frame.encoded[ch].GetBuf(),stats.blocksize);
+    if (!file.file)
+      throw std::runtime_error("incomplete channel data");
+  }
+}
+
 void Codec::PrintProgress(int samplesprocessed,int totalsamples)
 {
   double r=samplesprocessed*100.0/(double)totalsamples;
@@ -746,8 +764,8 @@ void Codec::ScanFrames(Sac &mySac)
 
 
     for (int ch=0;ch<mySac.getNumChannels();ch++) {
-      int num_bytes=FrameCoder::ReadBlockHeader(mySac.file, framestats, ch);
-      block_hdr_size += num_bytes;
+      ReadBlockHeader(mySac, framestats[ch]);
+      block_hdr_size += BlockHeader{}.size(); //18-bytes
       std::cout << "  Channel " << ch << ": " << framestats[ch].blocksize << " bytes\n";
       std::cout << "    Bpn: " << framestats[ch].maxbpn << ", sparse_pcm: " << (framestats[ch].enc_mapped) << std::endl;
       std::cout << "    mean: " << framestats[ch].mean << ", min: " << framestats[ch].minval << ", max: " << framestats[ch].maxval << std::endl;
@@ -852,7 +870,10 @@ int Codec::EncodeFile(Wav &myWav,Sac &mySac)
 
   const int numchannels=myWav.getNumChannels();
 
-  FrameCoder myFrame(numchannels,max_framesize,cfg);
+  //FrameCoder myFrame(numchannels,max_framesize,cfg);
+
+  std::deque<FrameCoder> frames;
+  std::vector<std::future<EncodedFrame>> batch;
 
   mySac.mcfg.max_framelen = cfg.max_framelen;
 
@@ -869,8 +890,28 @@ int Codec::EncodeFile(Wav &myWav,Sac &mySac)
   int samplestocode=myWav.getNumSamples();
   std::vector<std::vector<int32_t>> csamples(myWav.getNumChannels(),std::vector<int32_t>(max_framesize));
 
+  //write to file lambda
+  auto write=[&](EncodedFrame frame) {
+    WriteFrame(mySac,frame);
+    if (!mySac.file)
+      throw std::runtime_error("frame write failed");
+    samplescoded+=frame.numsamples;
+    PrintProgress(samplescoded,myWav.getNumSamples());
+  };
+
+  //batch scheduler
+  auto flush_batch=[&] {
+    //write in submission order
+    //std::future.get() already waits for completion
+    for (auto &job:batch)
+      write(job.get());
+    batch.clear();
+  };
+
   while (samplestocode>0) {
       int samplesread=myWav.ReadSamples(csamples,max_framesize);
+      if (!samplesread)
+        throw std::runtime_error("unexpected EOF");
 
       std::vector<Codec::tsub_frame> sub_frames;
       if (cfg.adapt_block) {
@@ -886,24 +927,43 @@ int Codec::EncodeFile(Wav &myWav,Sac &mySac)
         if (cfg.verbose_level)
           std::cout << "frame " << subframe.start << " state " << subframe.state << " len " << subframe.length << '\n';
 
+        if (frames.size()==batch.size())
+          frames.emplace_back(numchannels,max_framesize,cfg);
+        auto &myFrame=frames[batch.size()];
+
         for (int ch=0;ch<myWav.getNumChannels();ch++)
-          std::copy_n(&csamples[ch][subframe.start],subframe.length,&myFrame.samples[ch][0]);
+          std::copy_n(
+            &csamples[ch][subframe.start],
+            subframe.length,
+            &myFrame.samples[ch][0]);
 
         myFrame.SetNumSamples(subframe.length);
-
-        ltimer.start();myFrame.Predict();ltimer.stop();time_prd+=ltimer.elapsedS();
-        ltimer.start();myFrame.Encode();ltimer.stop();time_enc+=ltimer.elapsedS();
-        myFrame.WriteEncoded(mySac);
-
-        samplescoded+=subframe.length;
-        PrintProgress(samplescoded,myWav.getNumSamples());
         samplestocode-=subframe.length;
+        if (cfg.mt_frames==1) {
+          ltimer.start();myFrame.Predict();ltimer.stop();time_prd+=ltimer.elapsedS();
+          ltimer.start();myFrame.Encode();ltimer.stop();time_enc+=ltimer.elapsedS();
+          write(myFrame.TakeEncoded());
+        } else {
+          batch.emplace_back(
+            std::async(std::launch::async,[&myFrame] {
+              myFrame.Predict();
+              myFrame.Encode();
+              return myFrame.TakeEncoded();
+            })
+          );
+          if (batch.size()==static_cast<std::size_t>(cfg.mt_frames))
+            flush_batch();
+        }
       }
   }
+  flush_batch();
+
   MD5::Finalize(&myWav.md5ctx);
+
+
   gtimer.stop();
   double time_total=gtimer.elapsedS();
-  if (time_total>0.)   {
+  if (cfg.mt_frames==1 && time_total>0.)   {
      double rprd=time_prd*100./time_total;
      double renc=time_enc*100./time_total;
      std::cout << "\n  Timing:  pred " << miscUtils::ConvertFixed(rprd,2) << "%, ";
@@ -924,18 +984,22 @@ int Codec::EncodeFile(Wav &myWav,Sac &mySac)
 void Codec::DecodeFile(Sac &mySac,Wav &myWav)
 {
   const Sac::sac_cfg &file_cfg=mySac.mcfg;
+
   myWav.InitFileBuf(file_cfg.max_framesize);
   mySac.UnpackMetaData(myWav);
   myWav.WriteHeader();
 
   cfg.max_framelen=file_cfg.max_framelen;
+
   FrameCoder myFrame(mySac.getNumChannels(),file_cfg.max_framesize,cfg);
 
   int64_t data_nbytes=0;
   int samplestodecode=mySac.getNumSamples();
   int samplesdecoded=0;
   while (samplestodecode>0) {
-    myFrame.ReadEncoded(mySac);
+    ReadFrame(mySac,myFrame);
+    if (myFrame.GetNumSamples()>samplestodecode)
+      throw std::runtime_error("excess samples");
     myFrame.Decode();
     myFrame.Unpredict();
     data_nbytes += myWav.WriteSamples(myFrame.samples,myFrame.GetNumSamples());

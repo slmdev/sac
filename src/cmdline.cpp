@@ -59,6 +59,7 @@ void CmdLine::PrintMode()
   if (cfg.zero_mean) std::cout << " zero-mean";
   if (cfg.sparse_pcm) std::cout << " sparse-pcm";
   std::cout << '\n';
+  std::cout << "           " << cfg.max_framelen << " mt_frames=" << cfg.mt_frames<<'\n';
   if (cfg.optimize) {
       std::cout << "  Optimize: ";
       std::cout << SearchStr(ocfg.optimize_search);
@@ -205,6 +206,10 @@ int CmdLine::Parse(int argc,const char *argv[])
        } else if (key=="--ZERO-MEAN") {
          if (val=="NO" || val=="0") cfg.zero_mean=0;
          else cfg.zero_mean=1;
+       } else if (key=="--MT-FRAMES") {
+         if (val.length()) {
+          cfg.mt_frames=std::max(1,std::stoi(val));
+         }
        }
        else std::cerr << "warning: unknown option '" << param << "'\n";
     } else {
@@ -213,6 +218,9 @@ int CmdLine::Parse(int argc,const char *argv[])
     }
     k++;
   }
+  //always load default profile
+  if (cfg.mt_frames>1)
+    cfg.ocfg.reset=1;
   // configure opt method
   if (cfg.ocfg.optimize_search==FrameCoder::SearchMethod::DDS)
   {
@@ -238,7 +246,7 @@ int CmdLine::Process()
 {
   Timer myTimer;
   myTimer.start();
-
+ try {
   if (mode==ENCODE) {
     Wav myWav(cfg.verbose_level>1);
     std::cout << "Open: '" << sinputfile << "': ";
@@ -346,6 +354,11 @@ int CmdLine::Process()
       } else std::cout << "warning: input is not a valid .sac file\n";
     }
   } else std::cout << "could not open\n";
+ }
+ catch (const std::exception &e) {
+  std::cerr << "\nSAC: " << e.what() << '\n';
+  return 1;
+ }
 
   myTimer.stop();
   std::cout << "\n  Time:    [" << miscUtils::getTimeStrFromSeconds(round(myTimer.elapsedS())) << "]" << std::endl;
