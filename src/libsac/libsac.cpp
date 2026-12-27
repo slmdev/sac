@@ -1,8 +1,9 @@
 #include <algorithm>
 
+#include <iomanip>
+#include <stdexcept>
 #include "libsac.h"
 #include "framebatch.h"
-#include "../coder/bmap.h"
 
 using sac::detail::FrameBatch;
 
@@ -13,6 +14,8 @@ void Codec::ReadBlockHeader(Sac &file,SacProfile::FrameStats &stats)
     throw std::runtime_error("incomplete channel header");
 
   FrameCoder::DecodeBlockHeader(header,stats);
+  if ((stats.blocksize<=0) || (stats.blocksize>file.getFileSize()-file.file.tellg()))
+    throw std::runtime_error("invalid channel size");
 }
 
 void Codec::WriteFrame(Sac &file,EncodedFrame &frame)
@@ -193,13 +196,13 @@ int Codec::EncodeFile(Wav &myWav,Sac &mySac)
   mySac.mcfg.max_framelen = cfg.max_framelen;
 
   mySac.WriteSACHeader(myWav);
-  std::streampos hdrpos = mySac.file.tellg();
+  auto hdrpos = mySac.file.tellp();
   mySac.WriteMD5(myWav.md5ctx.digest);
   myWav.InitFileBuf(max_framesize);
 
   int samplescoded=0;
   int samplestocode=myWav.getNumSamples();
-  std::vector<std::vector<int32_t>> csamples(myWav.getNumChannels(),std::vector<int32_t>(max_framesize));
+  FrameCoder::tch_samples csamples(myWav.getNumChannels(),std::vector<int32_t>(max_framesize));
 
   FrameBatch batch(numchannels,max_framesize,cfg,
   [&](FrameCoder &coder) {
@@ -232,7 +235,7 @@ int Codec::EncodeFile(Wav &myWav,Sac &mySac)
         sub_frames.push_back({0,0,samplesread});
       }
 
-      for (auto &subframe:sub_frames)
+      for (const auto &subframe:sub_frames)
       {
         if (cfg.verbose_level)
           std::cout << "frame " << subframe.start << " state " << subframe.state << " len " << subframe.length << '\n';
@@ -258,10 +261,12 @@ int Codec::EncodeFile(Wav &myWav,Sac &mySac)
   for (auto x : myWav.md5ctx.digest) std::cout << std::hex << (int)x;
   std::cout << std::dec << '\n';
 
-  std::streampos eofpos = mySac.file.tellg();
-  mySac.file.seekg(hdrpos);
+  auto eofpos = mySac.file.tellp();
+  mySac.file.seekp(hdrpos);
   mySac.WriteMD5(myWav.md5ctx.digest);
-  mySac.file.seekg(eofpos);
+  mySac.file.seekp(eofpos);
+  if (!mySac.file.flush())
+    throw std::runtime_error("finalization failed");
   return 0;
 }
 

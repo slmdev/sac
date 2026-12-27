@@ -21,11 +21,12 @@ struct EncodedFrame {
 };
 
 class FrameCoder {
+  using ChannelFunction=void (FrameCoder::*)(int,int);
   public:
     enum SearchCost {L1,RMS,Entropy,Golomb,Bitplane};
     enum SearchMethod {DDS,DE,CMA};
 
-    typedef std::vector <std::vector<int32_t>> tch_samples;
+    using tch_samples=std::vector <std::vector<int32_t>>;
 
     struct toptim_cfg {
       OptDDS::DDSCfg dds_cfg;
@@ -56,7 +57,7 @@ class FrameCoder {
     };
     FrameCoder(int numchannels,int framesize,const tsac_cfg &sac_cfg);
     void SetNumSamples(int nsamples){numsamples_=nsamples;};
-    int GetNumSamples(){return numsamples_;};
+    int GetNumSamples()const {return numsamples_;};
     void Predict();
     void Unpredict();
     void Encode();
@@ -65,10 +66,11 @@ class FrameCoder {
     static void DecodeBlockHeader(const BlockHeader &header,SacProfile::FrameStats &framestats);
     void LoadProfile(const std::vector<uint8_t> &buf) {DecodeProfile(base_profile,buf);};
     int ProfileSize() const {return profile_size_bytes_;};
-    std::vector <std::vector<int32_t>>samples,error,s2u_error,s2u_error_map,pred;
+    tch_samples samples,error,s2u_error,s2u_error_map,pred;
     std::vector <BufIO> encoded,enc_mapped_tmp;
     std::vector <SacProfile::FrameStats> framestats;
   private:
+    void ProcessChannels(ChannelFunction func);
     void EncodeBlockHeader(BlockHeader &header,const SacProfile::FrameStats &framestats);
     void CnvError_S2U(const tch_samples &error,int numsamples);
     void SetParam(Predictor::tparam &param,const SacProfile &profile,bool optimize=false);

@@ -525,32 +525,29 @@ void FrameCoder::Unpredict()
   UnpredictFrame(base_profile,numsamples_);
 }
 
-void FrameCoder::Encode()
+void FrameCoder::ProcessChannels(FrameCoder::ChannelFunction func)
 {
-  if (cfg.mt_mode && numchannels_>1)  {
+ if (cfg.mt_mode && numchannels_>1)  {
     std::vector <std::jthread> threads;
     for (int ch=0;ch<numchannels_;ch++)
-      threads.emplace_back(std::jthread(&FrameCoder::EncodeMonoFrame,this,ch,numsamples_));
+      threads.emplace_back(std::jthread(func,this,ch,numsamples_));
   } else
-    for (int ch=0;ch<numchannels_;ch++) EncodeMonoFrame(ch,numsamples_);
+    for (int ch=0;ch<numchannels_;ch++)
+      (this->*func)(ch,numsamples_);
+}
+
+void FrameCoder::Encode()
+{
+  ProcessChannels(&FrameCoder::EncodeMonoFrame);
 }
 
 void FrameCoder::Decode()
 {
-  if (cfg.mt_mode && numchannels_>1) {
-    std::vector <std::jthread> threads;
-    for (int ch=0;ch<numchannels_;ch++)
-      threads.emplace_back(std::jthread(&FrameCoder::DecodeMonoFrame,this,ch,numsamples_));
-  } else
-    for (int ch=0;ch<numchannels_;ch++)
-      DecodeMonoFrame(ch,numsamples_);
+  ProcessChannels(&FrameCoder::DecodeMonoFrame);
 }
 
 void FrameCoder::EncodeProfile(const SacProfile &profile,std::vector <uint8_t>&buf)
 {
-  //assert(sizeof(float)==4);
-  //std::cout << "number of coefs: " << profile.coefs.size() << " (" << profile_size_bytes_ << ")" << std::endl;
-
   uint32_t ix;
   for (int i=0;i<(int)profile.coefs.size();i++) {
      memcpy(&ix,&profile.coefs[i].vdef,4);
@@ -569,34 +566,34 @@ void FrameCoder::DecodeProfile(SacProfile &profile,const std::vector <uint8_t>&b
   }
 }
 
-void FrameCoder::EncodeBlockHeader(BlockHeader &header,const SacProfile::FrameStats &framestats)
+void FrameCoder::EncodeBlockHeader(BlockHeader &header,const SacProfile::FrameStats &stats)
 {
   uint8_t *buf=header.data();
-  BitUtils::put32LH(buf,framestats.blocksize);
-  BitUtils::put32LH(buf+4,static_cast<uint32_t>(framestats.mean));
-  BitUtils::put32LH(buf+8,static_cast<uint32_t>(framestats.minval));
-  BitUtils::put32LH(buf+12,static_cast<uint32_t>(framestats.maxval));
+  BitUtils::put32LH(buf,stats.blocksize);
+  BitUtils::put32LH(buf+4,static_cast<uint32_t>(stats.mean));
+  BitUtils::put32LH(buf+8,static_cast<uint32_t>(stats.minval));
+  BitUtils::put32LH(buf+12,static_cast<uint32_t>(stats.maxval));
   uint16_t flag=0;
-  if (framestats.enc_mapped) {
+  if (stats.enc_mapped) {
     flag|=(1<<9);
-    flag|=framestats.maxbpn_map;
+    flag|=stats.maxbpn_map;
   } else {
-    flag|=framestats.maxbpn;
+    flag|=stats.maxbpn;
   }
   BitUtils::put16LH(buf+16,flag);
 }
 
-void FrameCoder::DecodeBlockHeader(const BlockHeader &header,SacProfile::FrameStats &framestats)
+void FrameCoder::DecodeBlockHeader(const BlockHeader &header,SacProfile::FrameStats &stats)
 {
   const uint8_t *buf=header.data();
-  framestats.blocksize=BitUtils::get32LH(buf);
-  framestats.mean=static_cast<int32_t>(BitUtils::get32LH(buf+4));
-  framestats.minval=static_cast<int32_t>(BitUtils::get32LH(buf+8));
-  framestats.maxval=static_cast<int32_t>(BitUtils::get32LH(buf+12));
+  stats.blocksize=BitUtils::get32LH(buf);
+  stats.mean=static_cast<int32_t>(BitUtils::get32LH(buf+4));
+  stats.minval=static_cast<int32_t>(BitUtils::get32LH(buf+8));
+  stats.maxval=static_cast<int32_t>(BitUtils::get32LH(buf+12));
 
   uint16_t flag=BitUtils::get16LH(buf+16);
-  framestats.enc_mapped=(flag>>9)!=0;
-  framestats.maxbpn=flag&0xff;
+  stats.enc_mapped=(flag>>9)!=0;
+  stats.maxbpn=flag&0xff;
 }
 
 
