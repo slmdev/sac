@@ -3,6 +3,19 @@
 #include "../common/utils.h"
 #include "wav.h"
 
+constexpr uint32_t FourCC(const char (&s)[5])
+{
+  return uint32_t(s[0])
+       | uint32_t(s[1])<<8
+       | uint32_t(s[2])<<16
+       | uint32_t(s[3])<<24;
+}
+
+constexpr auto RIFF_ID=FourCC("RIFF");
+constexpr auto WAVE_ID=FourCC("WAVE");
+constexpr auto FMT_ID =FourCC("fmt ");
+constexpr auto DATA_ID=FourCC("data");
+
 int word_align(int numbytes)
 {
   return (numbytes&1)?(numbytes+1):numbytes;
@@ -10,14 +23,13 @@ int word_align(int numbytes)
 
 void Chunks::Append(uint32_t chunkid,uint32_t chunksize,const uint8_t *data,uint32_t len)
 {
-  tChunk chunk;
+  auto &chunk = wavchunks.emplace_back();
   chunk.id=chunkid;
   chunk.csize=chunksize;
+
   if (len) {
-    chunk.data.resize(len);
-    copy(data,data+len,chunk.data.begin());
+    chunk.data.assign(data,data+len);
   }
-  wavchunks.push_back(chunk);
   metadatasize+=(8+len);
 }
 
@@ -42,8 +54,8 @@ size_t Chunks::UnpackMetaData(const std::vector <uint8_t>&data)
     uint32_t chunkid,chunksize;
     chunkid=BitUtils::get32LH(&data[ofs]);ofs+=4;
     chunksize=BitUtils::get32LH(&data[ofs]);ofs+=4;
-    if (chunkid==0x46464952) {Append(chunkid,chunksize,&data[ofs],4);ofs+=4;}
-    else if (chunkid==0x61746164) {Append(chunkid,chunksize,NULL,0);}
+    if (chunkid==RIFF_ID) {Append(chunkid,chunksize,&data[ofs],4);ofs+=4;}
+    else if (chunkid==DATA_ID) {Append(chunkid,chunksize,NULL,0);}
     else {
         const uint32_t writesize=word_align(chunksize);
         Append(chunkid,chunksize,&data[ofs],writesize);ofs+=writesize;
@@ -61,10 +73,10 @@ Wav::Wav(bool verbose)
 Wav::Wav(AudioFile &file,bool verbose)
 :AudioFile(file),chunkpos(0),samplesleft(0),verbose(verbose)
 {
-  kbps=(samplerate*numchannels*bitspersample)/1000;
-  int csize=static_cast<int>(ceil(static_cast<double>(bitspersample)/8.));
-  byterate=samplerate*numchannels*csize;
+  const int csize=(bitspersample+7)/8;
   blockalign=numchannels*csize;
+  byterate=samplerate*blockalign;
+  kbps=int((int64_t(byterate)*8)/1000);
   MD5::Init(&md5ctx);
 };
 
@@ -176,7 +188,7 @@ int Wav::ReadHeader()
   chunksize=BitUtils::get32LH(buf+4);
 
   // do we have a wave file?
-  if (chunkid==0x46464952 && BitUtils::get32LH(buf+8)==0x45564157) {
+  if (chunkid==RIFF_ID && BitUtils::get32LH(buf+8)==WAVE_ID) {
 
     myChunks.Append(chunkid,chunksize,buf+8,4);
     while (1) {
@@ -185,7 +197,7 @@ int Wav::ReadHeader()
 
       chunkid   = BitUtils::get32LH(buf);
       chunksize = BitUtils::get32LH(buf+4);
-      if (chunkid==0x020746d66) { // read 'fmt ' chunk
+      if (chunkid==FMT_ID) { // read 'fmt ' chunk
         if (chunksize!=16 && chunksize!=18 && chunksize!=40)
         {
           std::cerr << "warning: invalid fmt-chunk size (" << chunksize << ")\n";
@@ -203,7 +215,8 @@ int Wav::ReadHeader()
           if (chunksize>=18) {
              int cbsize=BitUtils::get16LH(buf+16);
              if (verbose) std::cout << "  WAVE-Ext (" << cbsize << " Bytes)"<<std::endl;
-             if (cbsize>=22) {
+             if (audioformat==0xfffe && chunksize==40 && cbsize==22)
+            {
                int valid_bitspersample=BitUtils::get16LH(buf+18);
                int channel_mask=BitUtils::get32LH(buf+20);
                int data_fmt=BitUtils::get16LH(buf+24);
@@ -213,7 +226,6 @@ int Wav::ReadHeader()
                  std::cout << ",valid bps=" << valid_bitspersample;
                  std::cout << ",data format=" << data_fmt << '\n';
                }
-               bitspersample=valid_bitspersample;
                audioformat = data_fmt;
              }
 
@@ -221,7 +233,7 @@ int Wav::ReadHeader()
           kbps=(samplerate*numchannels*bitspersample)/1000;
           if (audioformat!=1) {std::cerr << "warning: only PCM Format supported\n";return 1;};
         }
-      } else if (chunkid==0x61746164) { // 'data' chunk
+      } else if (chunkid==DATA_ID) { // 'data' chunk
         myChunks.Append(chunkid,chunksize,NULL,0);
         datapos=file.tellg();
 
@@ -229,7 +241,6 @@ int Wav::ReadHeader()
         samplesleft=numsamples;
 
         endofdata=datapos+(std::streampos)(word_align(chunksize));
-        //std::cout << endofdata << ' ' << filesize << '\n';
         if (endofdata>=filesize) { // if data chunk is last chunk, break
             if (endofdata>filesize) {
               numsamples = (filesize-datapos) / blockalign;
@@ -240,8 +251,7 @@ int Wav::ReadHeader()
             seektodatapos=false;
             break;
         } else {
-          int64_t pos=file.tellg();
-          file.seekg(pos+chunksize);
+          file.seekg(endofdata);
         }
       } else { // read remaining chunks
         const uint32_t readsize=word_align(chunksize);
@@ -271,7 +281,7 @@ int Wav::WriteHeader()
     BitUtils::put32LH(buf+0,chunk.id);
     BitUtils::put32LH(buf+4,chunk.csize);
     file.write((char*)buf,8);
-    if (chunk.id==0x61746164) break;
+    if (chunk.id==DATA_ID) break;
     else {
        if (verbose) std::cout << " chunk size " << chunk.data.size() << std::endl;
        WriteData(chunk.data,chunk.data.size());
