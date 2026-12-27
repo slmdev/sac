@@ -16,9 +16,9 @@ constexpr auto WAVE_ID=FourCC("WAVE");
 constexpr auto FMT_ID =FourCC("fmt ");
 constexpr auto DATA_ID=FourCC("data");
 
-int word_align(int numbytes)
+constexpr uint64_t word_align(uint64_t n)
 {
-  return (numbytes&1)?(numbytes+1):numbytes;
+  return n+(n&1);
 }
 
 void Chunks::Append(uint32_t chunkid,uint32_t chunksize,const uint8_t *data,uint32_t len)

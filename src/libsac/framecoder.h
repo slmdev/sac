@@ -70,6 +70,8 @@ class FrameCoder {
     std::vector <BufIO> encoded,enc_mapped_tmp;
     std::vector <SacProfile::FrameStats> framestats;
   private:
+    static int32_t RoundPred(double p_raw,const SacProfile::FrameStats &stats);
+    void RunPrediction(const SacProfile &profile,int from,int numsamples,bool optimize,auto process);
     void ProcessChannels(ChannelFunction func);
     void EncodeBlockHeader(BlockHeader &header,const SacProfile::FrameStats &framestats);
     void CnvError_S2U(const tch_samples &error,int numsamples);

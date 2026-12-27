@@ -32,10 +32,10 @@ class CostRMS : public CostFunction {
     double Calc(span_ci32 buf) const override
     {
       if (buf.size()) {
-        int64_t sum=0.0;
+        double sum=0.0;
         for (const auto val:buf)
-          sum+=val*val;
-        return sqrt(sum/static_cast<double>(buf.size()));
+          sum+=double(val)*val;
+        return std::sqrt(sum/buf.size());
       } else return 0.;
     }
 };

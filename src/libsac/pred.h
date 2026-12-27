@@ -28,7 +28,7 @@ class Predictor {
       double proj_alpha0,proj_alpha1;
       double ltp_nlms_mu,ltp_min_corr;
     };
-    explicit Predictor(Cascade::Range r0,Cascade::Range r1,const tparam &p);
+    explicit Predictor(Cascade::Range r0,Cascade::Range r1,const tparam &p,int numsamples);
 
     double predict(int ch);
     void update(int ch,double val);

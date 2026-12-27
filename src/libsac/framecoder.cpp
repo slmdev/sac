@@ -1,4 +1,5 @@
 #include <syncstream>
+#include <bit>
 #include <format>
 #include <thread>
 #include "../coder/bmap.h"
@@ -32,8 +33,8 @@ void FrameCoder::SetParam(Predictor::tparam &param,const SacProfile &profile,boo
   if (optimize) param.k=cfg.ocfg.optk;
   else param.k=1;
 
-  param.lambda0=param.lambda1=profile.Get(0);
-  param.ols_nu0=param.ols_nu1=profile.Get(1);
+  param.lambda0=profile.Get(0);
+  param.ols_nu0=profile.Get(1);
 
   param.vn0={(int)round(profile.Get(28)),(int)round(profile.Get(29)),(int)round(profile.Get(30)),(int)round(profile.Get(37))};
   param.vn1={(int)round(profile.Get(31)),(int)round(profile.Get(32)),(int)round(profile.Get(33)),(int)round(profile.Get(38))};
@@ -46,6 +47,7 @@ void FrameCoder::SetParam(Predictor::tparam &param,const SacProfile &profile,boo
 
   param.lambda1=profile.Get(12);
   param.ols_nu1=profile.Get(13);
+
   param.vmu1={profile.Get(14)/double(param.vn1[0]),profile.Get(15)/double(param.vn1[1]),profile.Get(16)/double(param.vn1[2]),profile.Get(17)/double(param.vn1[3])};
   param.vmudecay1={profile.Get(18),profile.Get(40),profile.Get(48),profile.Get(49)};
   param.vpowdecay1={profile.Get(19),profile.Get(20),profile.Get(21),profile.Get(52)};
@@ -80,121 +82,97 @@ void FrameCoder::SetParam(Predictor::tparam &param,const SacProfile &profile,boo
   param.ltp_nlms_mu=profile.Get(58);
   param.ltp_min_corr=profile.Get(59);
 
-  param.ch_ref=0;
-  if (param.nS1 < 0) {
-    param.nS1 = -param.nS1;
-    param.ch_ref=1;
-  } //else if (param.nS1==0) param.nS1=1;
+  param.ch_ref=param.nS1<0;
+  param.nS1 = std::abs(param.nS1);
+}
+
+int32_t FrameCoder::RoundPred(double p_raw,const SacProfile::FrameStats &stats)
+{
+  if (!std::isfinite(p_raw))
+    throw std::runtime_error("non-finite prediction");
+
+  const double p_clamp=std::clamp<double>(std::round(p_raw),stats.minval,stats.maxval);
+  return static_cast<int32_t>(p_clamp);
+}
+
+void FrameCoder::RunPrediction(const SacProfile &profile,int from,int numsamples,bool optimize,auto process)
+{
+  Predictor::tparam param;
+  SetParam(param,profile,optimize);
+
+  const bool stereo=numchannels_==2;
+  const int ch0=stereo?param.ch_ref:0;
+  const int ch1=stereo?1-ch0:0;
+
+  auto range=[&](int ch) {
+    const auto &s=framestats[ch];
+    return Cascade::Range{.lo=s.minval,.hi=s.maxval};
+  };
+
+  Predictor pr(range(ch0),range(ch1),param,numsamples);
+
+  auto step=[&](int lane,int ch,int32_t &sample,int idx) {
+    const double p_raw=pr.predict(lane);
+    const int32_t p_int=RoundPred(p_raw,framestats[ch]);
+
+    process(ch,idx,sample,p_int);
+    pr.update(lane,sample);
+  };
+
+  auto *s0=samples[ch0].data()+from;
+  if (!stereo) {
+    for (int i=0;i<numsamples;i++) {
+      pr.fillbuf_ch0(s0,i,s0,i);
+      step(0,0,s0[i],i);
+    }
+  } else {
+    auto *s1=samples[ch1].data()+from;
+
+    const int lookahead = std::min(param.nS1,numsamples);
+    int idx0=0,idx1=0;
+    while (idx1<numsamples)
+    {
+      if (idx0<numsamples) {
+        pr.fillbuf_ch0(s0,idx0,s1,idx1);
+        step(0,ch0,s0[idx0],idx0);
+        ++idx0;
+      }
+      if (idx0>=lookahead) {
+        pr.fillbuf_ch1(s0,s1,idx1,numsamples);
+        step(1,ch1,s1[idx1],idx1);
+        ++idx1;
+      }
+    }
+  }
 }
 
 void FrameCoder::PredictFrame(const SacProfile &profile,tch_samples &error,int from,int numsamples,bool optimize)
 {
-
-  Predictor::tparam param;
-  SetParam(param,profile,optimize);
-  Cascade::Range r0{.lo=framestats[0].minval,.hi=framestats[0].maxval};
-  Cascade::Range r1=r0;if (numchannels_==2)r1={.lo=framestats[1].minval,.hi=framestats[1].maxval};
-
-  Predictor pr(r0,r1,param);
-
-  auto eprocess=[&](int ch_p,int ch,int32_t val,int idx) {
-      double pd=pr.predict(ch_p);
-      int32_t pi=std::clamp((int32_t)std::round(pd),framestats[ch].minval,framestats[ch].maxval);
-      if (!optimize) pred[ch][idx]=pi+framestats[ch].mean;
-      error[ch][idx]=val-pi; // needed for cost-function within optimize
-      pr.update(ch_p,val);
-  };
-
-
-  if (numchannels_==1) {
-    const auto *src=&samples[0][from];
-    for (int idx=0;idx<numsamples;idx++)
-    {
-      pr.fillbuf_ch0(src,idx,src,idx);
-      eprocess(0,0,src[idx],idx);
-    }
-  } else if (numchannels_==2) {
-    int ch0=param.ch_ref;
-    int ch1=1-ch0;
-
-    const auto *src0=&samples[ch0][from];
-    const auto *src1=&samples[ch1][from];
-
-    const int lookahead = std::min(param.nS1,numsamples);
-    int idx0=0,idx1=0;
-    while (idx0<numsamples || idx1<numsamples)
-    {
-      if (idx0<numsamples) {
-        pr.fillbuf_ch0(src0,idx0,src1,idx1);
-        eprocess(0,ch0,src0[idx0],idx0);
-        idx0++;
-      }
-      if (idx0>=lookahead) {
-        pr.fillbuf_ch1(src0,src1,idx1,numsamples);
-        eprocess(1,ch1,src1[idx1],idx1);
-        idx1++;
-      }
-    }
-  }
+  RunPrediction(profile,from,numsamples,optimize,
+    [&](int ch,int idx,int32_t sample,int32_t p_int) {
+      if (!optimize)
+        pred[ch][idx]=p_int+framestats[ch].mean;
+      error[ch][idx]=sample-p_int;
+    });
 }
 
 void FrameCoder::UnpredictFrame(const SacProfile &profile,int numsamples)
 {
-  Predictor::tparam param;
-  SetParam(param,profile,false);
-  Cascade::Range r0{.lo=framestats[0].minval,.hi=framestats[0].maxval};
-  Cascade::Range r1=r0;if (numchannels_==2)r1={.lo=framestats[1].minval,.hi=framestats[1].maxval};
-  Predictor pr(r0,r1,param);
-
-  auto dprocess=[&](int ch_p,int ch,int32_t *dst,int idx) {
-    const double pd=pr.predict(ch_p);
-    const int32_t pi=std::clamp((int32_t)round(pd),framestats[ch].minval,framestats[ch].maxval);
-
-    if (framestats[ch].enc_mapped) {
-      //dst[idx]=pi+framestats[ch].mymap.Unmap(pi+framestats[ch].mean,error[ch][idx]);
-      int32_t mval=framestats[ch].pcm_map.Unmap(error[ch][idx],pi+framestats[ch].mean);
-      dst[idx]=pi+mval;
-    } else
-      dst[idx]=pi+error[ch][idx];
-
-    pr.update(ch_p,dst[idx]);
-  };
-
-  if (numchannels_==1) {
-    auto *dst=&samples[0][0];
-    for (int idx=0;idx<numsamples;idx++)
-    {
-      pr.fillbuf_ch0(dst,idx,dst,idx);
-      dprocess(0,0,dst,idx);
-    }
-  } else if (numchannels_==2) {
-    int ch0=param.ch_ref;
-    int ch1=1-ch0;
-
-    auto *dst0=&samples[ch0][0];
-    auto *dst1=&samples[ch1][0];
-
-    const int lookahead = std::min(param.nS1,numsamples);
-    int idx0=0,idx1=0;
-    while (idx0<numsamples || idx1<numsamples)
-    {
-      if (idx0<numsamples) {
-        pr.fillbuf_ch0(dst0,idx0,dst1,idx1);
-        dprocess(0,ch0,dst0,idx0);
-        idx0++;
-      }
-      if (idx0>=lookahead) {
-        pr.fillbuf_ch1(dst0,dst1,idx1,numsamples);
-        dprocess(1,ch1,dst1,idx1);
-        idx1++;
-      }
-    }
-  }
+  RunPrediction(profile,0,numsamples,false,
+    [&](int ch,int idx,int32_t &sample,int32_t p_int) {
+      const auto &s=framestats[ch];
+      int32_t err=error[ch][idx];
+      if (s.enc_mapped)
+        err=s.pcm_map.Unmap(err,p_int+s.mean);
+      sample=err+p_int;
+    });
 
   // add mean
   for (int ch=0;ch<numchannels_;ch++) {
-    if (framestats[ch].mean!=0)
-      for (int i=0;i<numsamples;i++) samples[ch][i]+=framestats[ch].mean;
+    const int32_t mean=framestats[ch].mean;
+    if (mean!=0)
+      for (int i=0;i<numsamples;i++)
+        samples[ch][i]+=mean;
   }
 }
 
@@ -404,14 +382,15 @@ void FrameCoder::Optimize(const FrameCoder::toptim_cfg &ocfg,SacProfile &profile
   int samples_to_optimize=std::min(numsamples_,static_cast<int>(std::ceil(framesize_*ocfg.fraction)));
   const int start_pos=(numsamples_-samples_to_optimize)/2;
 
-  CostFunction *CostFunc=nullptr;
+  std::unique_ptr<CostFunction> cost;
   switch (ocfg.optimize_cost)  {
-    case FrameCoder::SearchCost::L1:CostFunc=new CostL1();break;
-    case FrameCoder::SearchCost::RMS:CostFunc=new CostRMS();break;
-    case FrameCoder::SearchCost::Golomb:CostFunc=new CostGolomb();break;
-    case FrameCoder::SearchCost::Entropy:CostFunc=new CostEntropy();break;
-    case FrameCoder::SearchCost::Bitplane:CostFunc=new CostBitplane();break;
-    default:std::cerr << "  error: unknown FramerCoder::CostFunction\n";return;
+  case FrameCoder::SearchCost::L1:cost=std::make_unique<CostL1>();break;
+    case FrameCoder::SearchCost::RMS:cost=std::make_unique<CostRMS>();break;
+    case FrameCoder::SearchCost::Golomb:cost=std::make_unique<CostGolomb>();break;
+    case FrameCoder::SearchCost::Entropy:cost=std::make_unique<CostEntropy>();break;
+    case FrameCoder::SearchCost::Bitplane:cost=std::make_unique<CostBitplane>();break;
+    default:
+      throw std::invalid_argument("unknown cost function\n");
   }
 
   const int ndim=params_to_optimize.size();
@@ -426,11 +405,14 @@ void FrameCoder::Optimize(const FrameCoder::toptim_cfg &ocfg,SacProfile &profile
   auto cost_func=[&](const vec1D &x) {
     // create thread safe copies for error and profile
     tch_samples tmp_error(numchannels_,std::vector<int32_t>(samples_to_optimize));
+
     SacProfile tmp_profile=profile;
 
-    for (int i=0;i<ndim;i++) tmp_profile.coefs[params_to_optimize[i]].vdef=x[i];
+    for (int i=0;i<ndim;i++)
+      tmp_profile.coefs[params_to_optimize[i]].vdef=x[i];
     PredictFrame(tmp_profile,tmp_error,start_pos,samples_to_optimize,true);
-    return GetCost(CostFunc,tmp_error,samples_to_optimize);
+
+    return GetCost(cost.get(),tmp_error,samples_to_optimize);
   };
 
   if (cfg.verbose_level>0) {
@@ -449,6 +431,8 @@ void FrameCoder::Optimize(const FrameCoder::toptim_cfg &ocfg,SacProfile &profile
     myOpt = std::make_unique<OptDE>(ocfg.de_cfg,pb,cfg.verbose_level);
   else if (ocfg.optimize_search==FrameCoder::SearchMethod::CMA)
     myOpt = std::make_unique<OptCMA>(ocfg.cma_cfg,pb,cfg.verbose_level);
+  else
+    throw std::invalid_argument("unknown optimization method");
 
   Opt::ppoint ret = myOpt->run(cost_func,xstart);
 
@@ -459,8 +443,6 @@ void FrameCoder::Optimize(const FrameCoder::toptim_cfg &ocfg,SacProfile &profile
   if (cfg.verbose_level>0) {
     PrintProfile(profile);
   }
-
-  delete CostFunc;
 }
 
 void FrameCoder::CnvError_S2U(const tch_samples &error,int numsamples)
@@ -548,21 +530,21 @@ void FrameCoder::Decode()
 
 void FrameCoder::EncodeProfile(const SacProfile &profile,std::vector <uint8_t>&buf)
 {
-  uint32_t ix;
+  buf.resize(profile.coefs.size()*4);
   for (int i=0;i<(int)profile.coefs.size();i++) {
-     memcpy(&ix,&profile.coefs[i].vdef,4);
-     //ix=*((uint32_t*)&profile.coefs[i].vdef);
-     BitUtils::put32LH(&buf[4*i],ix);
+     const auto ix=std::bit_cast<uint32_t>(profile.coefs[i].vdef);
+     BitUtils::put32LH(buf.data()+4*i,ix);
   }
 }
 
 void FrameCoder::DecodeProfile(SacProfile &profile,const std::vector <uint8_t>&buf)
 {
-  uint32_t ix;
+  if (buf.size()!=profile.coefs.size()*4)
+    throw std::invalid_argument("invalid profile size");
+
   for (int i=0;i<(int)profile.coefs.size();i++) {
-     ix=BitUtils::get32LH(&buf[4*i]);
-     memcpy(&profile.coefs[i].vdef,&ix,4);
-     //profile.coefs[i].vdef=*((float*)&ix);
+     const auto ix=BitUtils::get32LH(buf.data()+4*i);
+     profile.coefs[i].vdef = std::bit_cast<float>(ix);
   }
 }
 
@@ -592,7 +574,7 @@ void FrameCoder::DecodeBlockHeader(const BlockHeader &header,SacProfile::FrameSt
   stats.maxval=static_cast<int32_t>(BitUtils::get32LH(buf+12));
 
   uint16_t flag=BitUtils::get16LH(buf+16);
-  stats.enc_mapped=(flag>>9)!=0;
+  stats.enc_mapped=(flag>>9)&1;
   stats.maxbpn=flag&0xff;
 }
 
