@@ -39,7 +39,7 @@ class CmdLine {
     double stod_safe(const std::string& str);
     std::string CostStr(const FrameCoder::SearchCost cost_func);
     std::string SearchStr(const FrameCoder::SearchMethod search_func);
-    void PrintMode();
+    void PrintMode(int is_encode);
     void PrintWav(const AudioFile &myWav);
     void Split(const std::string &str,std::string &key,std::string &val,const char splitval='=');
     std::string sinputfile,soutputfile;

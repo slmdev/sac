@@ -49,25 +49,29 @@ std::string CmdLine::SearchStr(const FrameCoder::SearchMethod search_func)
   return rstr;
 }
 
-void CmdLine::PrintMode()
+void CmdLine::PrintMode(int is_encode)
 {
   const FrameCoder::toptim_cfg &ocfg = cfg.ocfg;
   std::cout << "  Profile: ";
-  std::cout << "mt" << cfg.mt_mode;
-  std::cout << " " << cfg.max_framelen << "s";
-  if (cfg.adapt_block) std::cout << " ab";
-  if (cfg.zero_mean) std::cout << " zero-mean";
-  if (cfg.sparse_pcm) std::cout << " sparse-pcm";
-  std::cout << '\n';
-  std::cout << "           " << cfg.max_framelen << " mt_frames=" << cfg.mt_frames<<'\n';
-  if (cfg.optimize) {
-      std::cout << "  Optimize: ";
-      std::cout << SearchStr(ocfg.optimize_search);
-      std::cout << " " << std::format("{:.1f}%", ocfg.fraction*100.0);
-      std::cout << ",n=" << ocfg.maxnfunc;
-      std::cout << "," << CostStr(ocfg.optimize_cost);
-      std::cout << ",k=" << ocfg.optk;
-      std::cout << '\n';
+  if (is_encode) {
+    std::cout << "mt" << cfg.mt_mode;
+    std::cout << " " << cfg.max_framelen << "s";
+    if (cfg.adapt_block) std::cout << " ab";
+    if (cfg.zero_mean) std::cout << " zero-mean";
+    if (cfg.sparse_pcm) std::cout << " sparse-pcm";
+    std::cout << '\n';
+    std::cout << "           " << cfg.max_framelen << " mt_frames=" << cfg.mt_frames<<'\n';
+    if (cfg.optimize) {
+        std::cout << "  Optimize: ";
+        std::cout << SearchStr(ocfg.optimize_search);
+        std::cout << " " << std::format("{:.1f}%", ocfg.fraction*100.0);
+        std::cout << ",n=" << ocfg.maxnfunc;
+        std::cout << "," << CostStr(ocfg.optimize_cost);
+        std::cout << ",k=" << ocfg.optk;
+        std::cout << '\n';
+    }
+  } else {
+    std::cout << " mt_frames=" << cfg.mt_frames<<'\n';
   }
   std::cout << std::endl;
 }
@@ -267,7 +271,7 @@ int CmdLine::Process()
          std::cout << "Create: '" << soutputfile << "': ";
          if (mySac.OpenWrite(soutputfile)==0) {
            std::cout << "ok\n";
-           PrintMode();
+           PrintMode(1);
            Codec myCodec(cfg);
 
            Timer time;
@@ -307,11 +311,8 @@ int CmdLine::Process()
         int kbps=round((mySac.getSampleRate()*mySac.getNumChannels()*bps)/1000);
         mySac.setKBPS(kbps);
         PrintWav(mySac);
-        std::cout << "  Profile: ";
-        std::cout << "mt" << cfg.mt_mode;
-        std::cout << " " << static_cast<int>(mySac.mcfg.max_framelen) << "s";
-        std::cout << std::endl;
-        std::cout << "  Ratio:   " << std::fixed << std::setprecision(3) << bps << " bps\n\n";
+        PrintMode(0);
+        std::cout << "  Ratio:     " << std::fixed << std::setprecision(3) << bps << " bps\n";
         std::cout << "  Audio MD5: ";
         for (auto x : md5digest) std::cout << std::hex << (int)x;
         std::cout << std::dec << '\n';
