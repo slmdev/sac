@@ -54,24 +54,26 @@ void CmdLine::PrintMode(int is_encode)
   const FrameCoder::toptim_cfg &ocfg = cfg.ocfg;
   std::cout << "  Profile: ";
   if (is_encode) {
-    std::cout << "mt" << cfg.mt_mode;
-    std::cout << " " << cfg.max_framelen << "s";
+    std::cout << cfg.max_framelen << "s";
+
     if (cfg.adapt_block) std::cout << " ab";
     if (cfg.zero_mean) std::cout << " zero-mean";
     if (cfg.sparse_pcm) std::cout << " sparse-pcm";
-    std::cout << '\n';
-    std::cout << "           " << cfg.max_framelen << " mt_frames=" << cfg.mt_frames<<'\n';
+
+    std::cout << " mt_frames=" << cfg.mt_frames << '\n';
+
     if (cfg.optimize) {
-        std::cout << "  Optimize: ";
-        std::cout << SearchStr(ocfg.optimize_search);
-        std::cout << " " << std::format("{:.1f}%", ocfg.fraction*100.0);
-        std::cout << ",n=" << ocfg.maxnfunc;
-        std::cout << "," << CostStr(ocfg.optimize_cost);
-        std::cout << ",k=" << ocfg.optk;
-        std::cout << '\n';
+      std::cout << "  Optimize: ";
+      std::cout << SearchStr(ocfg.optimize_search);
+      std::cout << " "
+                << std::format("{:.1f}%",ocfg.fraction*100.0);
+      std::cout << ",n=" << ocfg.maxnfunc;
+      std::cout << "," << CostStr(ocfg.optimize_cost);
+      std::cout << ",k=" << ocfg.optk;
+      std::cout << '\n';
     }
   } else {
-    std::cout << " mt_frames=" << cfg.mt_frames<<'\n';
+    std::cout << " mt_frames=" << cfg.mt_frames << '\n';
   }
   std::cout << std::endl;
 }
@@ -181,9 +183,6 @@ int CmdLine::Parse(int argc,const char *argv[])
        }
        else if (key=="--FRAMELEN") {
          if (val.length()) cfg.max_framelen=std::max(0,stoi(val));
-       }
-       else if (key=="--MT-MODE") {
-         if (val.length()) cfg.mt_mode=std::max(0,stoi(val));
        }
        else if (key=="--SPARSE-PCM") {
           if (val=="NO" || val=="0") cfg.sparse_pcm=0;

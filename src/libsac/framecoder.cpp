@@ -1,7 +1,6 @@
 #include <syncstream>
 #include <bit>
 #include <format>
-#include <thread>
 #include "../coder/bmap.h"
 #include "framecoder.h"
 
@@ -184,7 +183,7 @@ int FrameCoder::EncodeMonoFrame_Normal(int ch,int numsamples,BufIO &buf)
 
   BitplaneCoder bc(framestats[ch].maxbpn,numsamples);
   int32_t *psrc=&(s2u_error[ch][0]);
-  bc.Encode(rc.encode_p1,psrc);
+  bc.Encode(rc,psrc);
   rc.Stop();
   return buf.GetBufPos();
 }
@@ -201,11 +200,12 @@ int FrameCoder::EncodeMonoFrame_Mapped(int ch,int numsamples,BufIO &buf)
   BMap bm(rc);
   auto &pcm=framestats[ch].pcm_map;
   BIntMap bmap(pcm.used,pcm.minval,pcm.maxval);
-  //fix: check if pcm_map of ch0 is available for ch1
-  BIntMap bmap_ref=(ch==0)
-    ?BIntMap()
-    :BIntMap(); //framestats[0].pcm_map.used,framestats[0].pcm_map.minval,framestats[0].pcm_map.maxval);
 
+  BIntMap bmap_ref;
+  if (ch>0 && framestats[0].enc_mapped) {
+    auto &ref=framestats[0].pcm_map;
+    bmap_ref={ref.used,ref.minval,ref.maxval};
+  }
   bm.Encode(bmap,bmap_ref);
   if (cfg.verbose_level>0 && std::size(pcm.used)) {
     double r=buf.GetBufPos()*800.0/std::size(pcm.used);
@@ -214,7 +214,7 @@ int FrameCoder::EncodeMonoFrame_Mapped(int ch,int numsamples,BufIO &buf)
       << " -> " << buf.GetBufPos() << "b (" << std::format("{:0.1f}",r) << "%)\n";
   }
 
-  bc.Encode(rc.encode_p1,s2u_error_map[ch].data());
+  bc.Encode(rc,s2u_error_map[ch].data());
   rc.Stop();
   return buf.GetBufPos();
 }
@@ -292,16 +292,18 @@ void FrameCoder::DecodeMonoFrame(int ch,int numsamples)
     BMap bm(rc);
     auto &pcm=framestats[ch].pcm_map;
     BIntMap bmap(pcm.used,pcm.minval,pcm.maxval);
-    BIntMap bmap_ref=(ch==0)
-    ?BIntMap()
-    :BIntMap(); //framestats[0].pcm_map.used,framestats[0].pcm_map.minval,framestats[0].pcm_map.maxval);
+
+    BIntMap bmap_ref;
+    if (ch>0 && framestats[0].enc_mapped) {
+      auto &ref=framestats[0].pcm_map;
+      bmap_ref={ref.used,ref.minval,ref.maxval};
+    }
 
     bm.Decode(bmap,bmap_ref);
-
     pcm.BuildPrefixSums();
   }
   BitplaneCoder bc(framestats[ch].maxbpn,numsamples);
-  bc.Decode(rc.decode_p1,dst);
+  bc.Decode(rc,dst);
   rc.Stop();
 }
 
@@ -347,35 +349,6 @@ void FrameCoder::PrintProfile(SacProfile &profile)
     std::cout << "ltp nlms_mu " << param.ltp_nlms_mu << " min_corr " << param.ltp_min_corr << '\n';
 }
 
-double FrameCoder::GetCost(const CostFunction *func,const tch_samples &samples,std::size_t samples_to_optimize) const
-{
-  // capture samples by ref
-  const auto span_ch = [&samples,samples_to_optimize](int ch){
-    return std::span{samples[ch].data(),samples_to_optimize};
-  };
-
-  double cost=0.0;
-  if (cfg.mt_mode>1 && numchannels_>1) {
-
-    std::vector <std::future<double>> threads;
-    threads.reserve(numchannels_);
-
-    for (int ch=0;ch<numchannels_;ch++) {
-      //create span bevor task launch
-      threads.emplace_back(std::async(
-        std::launch::async,
-        [func, src=span_ch(ch)]{
-          return func->Calc(src);
-        }));
-    }
-    for (auto &thr : threads)
-      cost += thr.get();
-  } else {
-    for (int ch=0;ch<numchannels_;ch++)
-      cost += func->Calc(span_ch(ch));
-  }
-  return cost;
-}
 
 void FrameCoder::Optimize(const FrameCoder::toptim_cfg &ocfg,SacProfile &profile,const std::vector<int>&params_to_optimize)
 {
@@ -412,7 +385,10 @@ void FrameCoder::Optimize(const FrameCoder::toptim_cfg &ocfg,SacProfile &profile
       tmp_profile.coefs[params_to_optimize[i]].vdef=x[i];
     PredictFrame(tmp_profile,tmp_error,start_pos,samples_to_optimize,true);
 
-    return GetCost(cost.get(),tmp_error,samples_to_optimize);
+    double sum=0.0;
+    for (const auto &ch:tmp_error)
+      sum+=cost->Calc(ch);
+    return sum;
   };
 
   if (cfg.verbose_level>0) {
@@ -507,25 +483,16 @@ void FrameCoder::Unpredict()
   UnpredictFrame(base_profile,numsamples_);
 }
 
-void FrameCoder::ProcessChannels(FrameCoder::ChannelFunction func)
-{
- if (cfg.mt_mode && numchannels_>1)  {
-    std::vector <std::jthread> threads;
-    for (int ch=0;ch<numchannels_;ch++)
-      threads.emplace_back(std::jthread(func,this,ch,numsamples_));
-  } else
-    for (int ch=0;ch<numchannels_;ch++)
-      (this->*func)(ch,numsamples_);
-}
-
 void FrameCoder::Encode()
 {
-  ProcessChannels(&FrameCoder::EncodeMonoFrame);
+  for (int ch=0;ch<numchannels_;ch++)
+    EncodeMonoFrame(ch,numsamples_);
 }
 
 void FrameCoder::Decode()
 {
-  ProcessChannels(&FrameCoder::DecodeMonoFrame);
+  for (int ch=0;ch<numchannels_;ch++)
+    DecodeMonoFrame(ch,numsamples_);
 }
 
 void FrameCoder::EncodeProfile(const SacProfile &profile,std::vector <uint8_t>&buf)
@@ -583,7 +550,6 @@ EncodedFrame FrameCoder::TakeEncoded()
 {
   EncodedFrame result;
   result.numsamples=numsamples_;
-  result.profile.resize(profile_size_bytes_);
   EncodeProfile(base_profile,result.profile);
   result.channels.resize(numchannels_);
 

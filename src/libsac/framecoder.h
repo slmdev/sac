@@ -21,7 +21,6 @@ struct EncodedFrame {
 };
 
 class FrameCoder {
-  using ChannelFunction=void (FrameCoder::*)(int,int);
   public:
     enum SearchCost {L1,RMS,Entropy,Golomb,Bitplane};
     enum SearchMethod {DDS,DE,CMA};
@@ -48,7 +47,6 @@ class FrameCoder {
       int max_framelen=20;
       int verbose_level=0;
       int stereo_ms=0;
-      int mt_mode=2;
       int mt_frames=1;
       int adapt_block=1;
 
@@ -72,7 +70,6 @@ class FrameCoder {
   private:
     static int32_t RoundPred(double p_raw,const SacProfile::FrameStats &stats);
     void RunPrediction(const SacProfile &profile,int from,int numsamples,bool optimize,auto process);
-    void ProcessChannels(ChannelFunction func);
     void EncodeBlockHeader(BlockHeader &header,const SacProfile::FrameStats &framestats);
     void CnvError_S2U(const tch_samples &error,int numsamples);
     void SetParam(Predictor::tparam &param,const SacProfile &profile,bool optimize=false);
@@ -86,7 +83,6 @@ class FrameCoder {
     int EncodeMonoFrame_Normal(int ch,int numsamples,BufIO &buf);
     int EncodeMonoFrame_Mapped(int ch,int numsamples,BufIO &buf);
     void Optimize(const FrameCoder::toptim_cfg &ocfg,SacProfile &profile,const std::vector<int>&params_to_optimize);
-    double GetCost(const CostFunction *func,const tch_samples &samples,std::size_t samples_to_optimize) const;
     void PredictFrame(const SacProfile &profile,tch_samples &error,int from,int numsamples,bool optimize);
     void UnpredictFrame(const SacProfile &profile,int numsamples);
     double CalcRemapError(int ch, int numsamples);

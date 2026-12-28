@@ -351,20 +351,20 @@ void BitplaneCoder::Run(Coder &&code,int32_t *buf)
       buf[i]=MathUtils::U2S(buf[i]);
 }
 
-void BitplaneCoder::Encode(EncodeP1 encode_p1,int32_t *buf)
+void BitplaneCoder::Encode(RangeCoderSH &rc,int32_t *buf)
 {
   Run<false>(
     [&](uint32_t p1, int bit) -> int {
-      encode_p1(p1, bit);
+      rc.EncodeBitOne(p1,bit);
       return bit;
     },buf);
 }
 
-void BitplaneCoder::Decode(DecodeP1 decode_p1,int32_t *buf)
+void BitplaneCoder::Decode(RangeCoderSH &rc,int32_t *buf)
 {
   Run<true>(
     [&](uint32_t p1, int) -> int {
-      return decode_p1(p1);
+      return rc.DecodeBitOne(p1);
     },buf);
 }
 

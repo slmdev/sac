@@ -22,7 +22,6 @@ const char SACHelp[] =
 "   --opt-cfg=#        configure optimization method\n"
 "     de|dds,nt,s      nt=num threads,s=search radius (def=0.2)\n"
 "   --opt-reset        reset opt params at frame boundaries\n"
-"   --mt-mode=n        multi-threading level n=[0-2]\n"
 "   --zero-mean        zero-mean input\n"
 "   --adapt-block      adaptive frame splitting\n"
 "   --framelen=n       def=20 seconds\n"

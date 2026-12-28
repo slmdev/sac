@@ -71,7 +71,7 @@ void BMap::Update(int bit)
 }
 
 template <bool IsDecode>
-void BMap::Run(BIntMap &bmap,const BIntMap &)
+void BMap::Run(BIntMap &bmap,const BIntMap &bmap_ref)
 {
   std::size_t buf_len = bmap.buf.size();
   if (buf_len!=static_cast<std::size_t>(bmap.maxval-bmap.minval+1))
@@ -87,7 +87,7 @@ void BMap::Run(BIntMap &bmap,const BIntMap &)
     ctx0 = rs.bhist; //history
     ctx1 = (rs.rt<<1)|rs.rb; //run
     ctx2 = MirrorCtx(bmap,i); //mirror
-    ctx3 = 0;//RefCtx(bmap_ref,bmap.idx2val(i)); //reference
+    ctx3 = RefCtx(bmap_ref,bmap.idx2val(i)); //reference
 
     int32_t px=Predict();
     int bit=0;

@@ -1,8 +1,7 @@
 #ifndef BPN_H
 #define BPN_H
 
-#include <functional>
-
+#include "../model/range.h"
 #include "../model/counter.h"
 #include "../common/utils.h"
 
@@ -57,9 +56,6 @@ class WeightedAgeQ
     std::vector <int>q_logbin;
 };
 
-using EncodeP1 = std::function<void(uint32_t,int)>;
-using DecodeP1 = std::function<int(uint32_t)>;
-
 class BitplaneCoder {
   struct State {
     int pl_prob=0,pl_scale=0;
@@ -94,8 +90,8 @@ class BitplaneCoder {
 
   public:
     BitplaneCoder(int maxbpn,int numsamples);
-    void Encode(EncodeP1 encode_p1,int32_t *buf);
-    void Decode(DecodeP1 decode_p1,int32_t *buf);
+    void Encode(RangeCoderSH &rc,int32_t *buf);
+    void Decode(RangeCoderSH &rc,int32_t *buf);
   private:
     template <bool IsDecode,class Coder>
       void Run(Coder &&code,int32_t *buf);
