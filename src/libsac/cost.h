@@ -137,7 +137,7 @@ class CostBitplane : public CostFunction {
     BitplaneCoder bc_rc(MathUtils::iLog2(vmax),numsamples);
     bc_rc.Encode(rc,ubuf.data());
     rc.Stop();
-    return double(iobuf.GetBufPos());
+    return iobuf.GetBufPos();
   }
 };
 

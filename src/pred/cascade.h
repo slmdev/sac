@@ -90,6 +90,7 @@ class Cascade {
     vec1D p,bp;
     BlendLS mix;
     RLS lm;
+    LagIndex index;
     LTP ltp;
     AdaptiveProjection adapt_proj;
     std::vector<NLMS_Stream*> clms;

@@ -32,7 +32,7 @@ Cascade::Cascade(Range r,const std::vector<int> &vn,const std::vector<double>&vm
 
 double Cascade::Predict()
 {
-  p_ltp=ltp.Predict();
+  p_ltp=ltp.Predict(index);
 
   for (int i=0;i<n;i++)
       p[i]=clms[i]->Predict();
@@ -47,6 +47,7 @@ double Cascade::Predict()
 void Cascade::Update(double target)
 {
   const double ltp_target=target-pred;
+  index.Update(target);
   ltp.Update(target,ltp_target);
 
   const double proj=adapt_proj.Predict(p_ltp);

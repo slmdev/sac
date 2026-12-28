@@ -10,18 +10,17 @@ static constexpr auto contains = [](const auto& list, int lag) {
 };
 
 LTP::LTP(double nlms_mu,double wls_lambda,double min_corr)
-:head(hash_size,-1),
- adapt_scale(0.99,0.25,0.5),
+:adapt_scale(0.99,0.25,0.5),
  mu(nlms_mu),lambda(wls_lambda),
  min_score(static_cast<int>(min_corr*WSIZE+0.5))
 {
   active.reserve(num_filters);
 }
 
-double LTP::Predict()
+double LTP::Predict(const LagIndex &index)
 {
   if (t>=WSIZE && t%step==0)
-    SearchLag();
+    SearchLag(index);
 
   if (active.empty())
     return 0.0;
@@ -48,10 +47,6 @@ void LTP::Update(double val,double target)
 
   //detect periodicity on WLS residual
   const uint64_t sign=val>0;
-  bits = (bits<<1)|sign;
-  int key=bits & hash_mask;
-  prev.push_back(head[key]);
-  head[key]=t;
   const int shift = t & word_mask;
   if (shift==0)
     signs.push_back(0);
@@ -169,28 +164,7 @@ void LTP::TestLag(int d,int start,Candidates& best,bool is_active) const
   best[i]={d,s};
 }
 
-void LTP::WalkChain(int start,int k,int j,int depth,Candidates& best)
-{
-  const int max_lag=start-LagModel::radius;
-  // skip entries newer than the anchor
-  while (j>=0 && k-j<min_lag)
-    j=prev[j];
-
-  while (j>=0 && depth>0)
-  {
-    const int d=k-j;
-    if (d>max_lag)
-      break;
-
-    TestLag(d,start,best);
-
-    if (--depth==0)
-      break;
-    j=prev[j];
-  }
-}
-
-void LTP::SearchLag()
+void LTP::SearchLag(const LagIndex& index)
 {
   const int start=t-WSIZE;
   Candidates best{};
@@ -199,38 +173,11 @@ void LTP::SearchLag()
   for (const auto &f:active)
     TestLag(f.lag,start,best,true);
 
-  int kstart=start+anchor_spacing-1;
-  if constexpr(rotate_anchors) {
-    const int phase= //use stride coprime
-      ((t/step)*7) % anchor_spacing;
-    kstart-=phase;
-  }
-
- // Search exact and neighboring fingerprints
-  for (int k=kstart;k<t;k+=anchor_spacing)
-  {
-
-    // check exact fingerprint
-    WalkChain(start,k,prev[k],chain_depth,best);
-
-    if (k<hash_bits-1)
-      continue;
-
-    // reconstruct fingerprint at anchor k
-    int key=0;
-    for (int q=k-hash_bits+1;q<=k;q++)
-      key=(key<<1)|
-          int((signs[q/word_bits]>>(q&word_mask))&1);
-
-    // check fingerprints at hamming distance one
-    for (int i=0;i<hash_bits;i++) {
-      WalkChain(start,k,head[key^(1<<i)],neighbor_depth,best);
-    }
-    // Hamming distance 2
-    for (int i=0;i<hash_bits;i++)
-      for (int j=i+1;j<hash_bits;j++)
-        WalkChain(start,k,head[key^(1<<i)^(1<<j)],neighbor_depth2,best);
-  }
+  // Discover additional candidates
+  index.ForEachLag(t,start-LagModel::radius,
+  [&](int d) {
+    TestLag(d,start,best);
+  });
 
   //select best candidates using sample correlation
   Rerank(start,best);
