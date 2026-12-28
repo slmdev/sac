@@ -1,8 +1,12 @@
 #ifndef FRAMEBATCH_H
 #define FRAMEBATCH_H
 
+#include <chrono>
 #include <deque>
 #include <future>
+#include <semaphore>
+#include <stdexcept>
+#include <utility>
 #include "framecoder.h"
 
 namespace sac::detail {
@@ -13,60 +17,103 @@ class FrameBatch {
   const FrameCoder::tsac_cfg &cfg;
   Write write;
 
+  std::size_t limit,head=0;
+  std::counting_semaphore<> workers{0};
   std::deque<FrameCoder> frames;
-  std::vector<std::future<void>> jobs;
+
+  // Futures must be destroyed before frames and workers.
+  std::deque<std::future<void>> jobs;
+
+  std::size_t tail() const
+  {
+    return (head+jobs.size())%limit;
+  }
+
+  void write_front()
+  {
+    jobs.front().get();
+    write(frames[head]);
+    jobs.pop_front();
+    head=(head+1)%limit;
+  }
 
 public:
   FrameBatch(int channels,int capacity,
              const FrameCoder::tsac_cfg &cfg,
-             Write write)
-    :channels(channels),
-     capacity(capacity),
-     cfg(cfg),
-     write(write)
+             Write write,int look_ahead=-1)
+    :channels(channels),capacity(capacity),cfg(cfg),
+     write(std::move(write))
   {
-    if (cfg.mt_frames<1)
-      throw std::invalid_argument("invalid frame count");
+    const int n=cfg.mt_frames;
+
+    if (n<1 || n>workers.max() || look_ahead < -1)
+      throw std::invalid_argument(
+        "invalid frame count or lookahead");
+
+    if (look_ahead==-1)
+      look_ahead=std::min(n/2,4);
+
+    limit=n==1 ? 1 : std::size_t(n)+look_ahead;
+
+    workers.release(n);
   }
 
   FrameCoder &next()
   {
-    if (frames.size()==jobs.size())
+    using namespace std::chrono_literals;
+
+    // Block only when every frame slot is occupied.
+    while (!jobs.empty() && (jobs.size()==limit ||
+           jobs.front().wait_for(0s)==std::future_status::ready))
+      write_front();
+
+    const auto i=tail();
+
+    if (i==frames.size())
       frames.emplace_back(channels,capacity,cfg);
 
-    return frames[jobs.size()];
+    return frames[i];
   }
 
   void submit(auto work)
   {
-    auto &frame=frames[jobs.size()];
+    auto &frame=frames[tail()];
 
-    if (cfg.mt_frames==1) {
+    if (limit==1) {
       work(frame);
       write(frame);
       return;
     }
 
-    jobs.emplace_back(
-      std::async(std::launch::async,work,std::ref(frame))
-    );
+    // Reserve a job before acquiring a worker permit.
+    jobs.emplace_back();
 
-    if (jobs.size()==static_cast<std::size_t>(cfg.mt_frames))
-      flush();
+    workers.acquire();
+
+    try {
+      jobs.back()=std::async(std::launch::async,
+        [this,&frame,work=std::move(work)]() mutable {
+          struct Release {
+            std::counting_semaphore<> &s;
+            ~Release() { s.release(); }
+          } release{workers};
+
+          work(frame);
+        });
+    } catch (...) {
+      jobs.pop_back();
+      workers.release();
+      throw;
+    }
   }
 
   void flush()
   {
-    for (std::size_t i=0;i<jobs.size();++i) {
-      jobs[i].get();
-      write(frames[i]);
-    }
-
-    jobs.clear();
+    while (!jobs.empty())
+      write_front();
   }
 };
 
 }
 
 #endif
-
