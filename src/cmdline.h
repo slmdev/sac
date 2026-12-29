@@ -26,7 +26,7 @@ const char SACHelp[] =
 "   --adapt-block      adaptive frame splitting\n"
 "   --framelen=n       def=20 seconds\n"
 "   --sparse-pcm       enable pcm modelling\n"
-"   --mt-frames=n      number of parallel frames (def=1)";
+"   --mt-frames=n      number of parallel frames (def=1)\n";
 
 class CmdLine {
   enum CMODE {ENCODE,DECODE,LIST,LISTFULL};

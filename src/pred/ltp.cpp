@@ -1,7 +1,5 @@
 #include <algorithm>
-#include <bit>
 #include <cmath>
-#include <iostream>
 #include "ltp.h"
 #include "blend.h"
 
@@ -9,25 +7,22 @@ static constexpr auto contains = [](const auto& list, int lag) {
   return std::ranges::any_of(list, [lag](const auto& x) {return x.lag == lag;});
 };
 
-LTP::LTP(double nlms_mu,double wls_lambda,double min_corr)
+LTP::LTP(double nlms_mu,double wls_lambda)
 :adapt_scale(0.99,0.25,0.5),
- mu(nlms_mu),lambda(wls_lambda),
- min_score(static_cast<int>(min_corr*WSIZE+0.5))
+ mu(nlms_mu),lambda(wls_lambda)
 {
   active.reserve(num_filters);
 }
 
-double LTP::Predict(const LagIndex &index)
+double LTP::Predict()
 {
-  if (t>=WSIZE && t%step==0)
-    SearchLag(index);
-
   if (active.empty())
     return 0.0;
 
   std::array<Blend::Input,num_filters> inputs{};
   std::size_t n=0;
   for(auto &f:active) {
+
     inputs[n++] = {f.Predict(src.data()+t),f.mae.Get()};
   }
   //blended prediction over all filters, sum w=1
@@ -36,23 +31,16 @@ double LTP::Predict(const LagIndex &index)
   return adapt_scale.Predict(px);
 }
 
-void LTP::Update(double val,double target)
+void LTP::Update(double val_ref,double val_target)
 {
   if (!active.empty()) {
-    adapt_scale.Update(target);
+    adapt_scale.Update(val_target);
 
     for (auto &f:active)
-      f.Update(src.data()+t,target);
+      f.Update(src.data()+t,val_target);
   }
-
-  //detect periodicity on WLS residual
-  const uint64_t sign=val>0;
-  const int shift = t & word_mask;
-  if (shift==0)
-    signs.push_back(0);
-  signs.back()|=sign<<shift;
-  src.push_back(val);
-  ptarget[t&WMASK]=target;
+  src.push_back(val_ref);
+  ptarget[t&WMASK]=val_target;
   ++t;
 }
 
@@ -84,42 +72,27 @@ double LTP::DirectScore(int start,int d) const
     return std::abs(xy*xs)/xx;
 }
 
-int LTP::SignCorrelation(int start,int d) const
+
+
+LTP::Selected LTP::Rerank(const LagSearch::CandidatesLag &candidates) const
 {
-  const uint64_t *a=&signs[start/word_bits];
-  const uint64_t *b=&signs[(start-d)/word_bits];
-
-  const int shift=(start-d)&word_mask;
-
-  uint64_t diff=0;
-  for (int i=0;i<num_words;i++) {
-    const uint64_t v=shift
-      ? (b[i]>>shift)|(b[i+1]<<(word_bits-shift))
-      : b[i];
-    //linear weighted
-    diff+=uint64_t(i+1)*std::popcount(a[i]^v);
-  }
-  constexpr int max_sum = word_bits*num_words*(num_words+1)/2;
-  const int sum=max_sum - 2*int(diff);
-  return 2*std::abs(sum)/(num_words+1);
-}
-
-void LTP::Rerank(int start,Candidates &best) const
-{
+  const int start=t-WSIZE;
+  Selected best{};
   // number of candidates <= num_filters?
-  if (std::ranges::count_if(best,
-      [](auto c){return c.lag!=0;})<=num_filters)
-    return;
-  Candidates selected{};
+  if (!candidates[num_filters]) {
+    std::copy_n(candidates.begin(),num_filters,best.begin());
+    return best;
+  }
 
   std::array<double,num_filters> scores{};
   scores.fill(-1.0);
-  for (const auto c:best) {
-    if (!c.lag)
+  for (const int d:candidates) {
+    if (!d) //lag zero
       break;
-    double s=DirectScore(start,c.lag);
+
+    double s=DirectScore(start,d);
     if constexpr(replace_rerank>0.0) {
-      if (contains(active,c.lag))
+      if (contains(active,d))
         s*=(1.0+replace_rerank);
     }
 
@@ -129,83 +102,47 @@ void LTP::Rerank(int start,Candidates &best) const
     int i=num_filters-1;
     while (i>0 && s>scores[i-1]) {
       scores[i]=scores[i-1];
-      selected[i]=selected[i-1];
+      best[i]=best[i-1];
       --i;
     }
     scores[i] = s;
-    selected[i]=c;
+    best[i]=d;
   }
-  best=selected;
+  return best;
 }
 
-void LTP::TestLag(int d,int start,Candidates& best,bool is_active) const
-{
-  int s=SignCorrelation(start,d);
 
-  //lower threshold
-  if (s<=min_score-(is_active?exit_margin:0))
-    return;
-  //and bonus for existing lags
-  s+=is_active?replace_margin:0;
-  //reject if worse than current worst
-  if (s<=best.back().score)
-    return;
-
-  //d is already a candidate
-  if (contains(best,d))
-    return;
-
-  //insert into descending order
-  int i=num_candidates-1;
-  while (i>0 && s>best[i-1].score) {
-    best[i]=best[i-1];
-    --i;
-  }
-  best[i]={d,s};
-}
-
-void LTP::SearchLag(const LagIndex& index)
+void LTP::Select(const LagSearch::CandidatesLag &candidates)
 {
   const int start=t-WSIZE;
-  Candidates best{};
-
-  // eval existing lags first
-  for (const auto &f:active)
-    TestLag(f.lag,start,best,true);
-
-  // Discover additional candidates
-  index.ForEachLag(t,start-LagModel::radius,
-  [&](int d) {
-    TestLag(d,start,best);
-  });
-
   //select best candidates using sample correlation
-  Rerank(start,best);
-
+  const auto best=Rerank(candidates);
+  
   //no active lag
-  if (!best.front().lag) {
+  if (!best.front()) {
     active.clear();
     adapt_scale.Reset();
     return;
   }
 
   // remove filters whose lag is no longer selected by best
-  std::erase_if(active,[&](const LagModel &f) {
-    return !contains(best,f.lag);
+  std::erase_if(active,[&](const LagModel& f) {
+    return std::ranges::find(best,f.lag)==best.end();
   });
 
   // Initialize new selected filters
-  for (const auto &c:best) {
-    if (!c.lag) //lag=0 is invalid
+  for (const int d:best) {
+    if (!d) //lag=0 is invalid
       break;
 
-    if (contains(active,c.lag))
+    if (contains(active,d))
       continue;
 
-    auto &f=active.emplace_back(c.lag,mu,lambda);
+    auto &f=active.emplace_back(d,mu,lambda);
 
     for (int k=start;k<t;k++) {
       const double *x=&src[k];
+
       f.Predict(x);
       f.Update(x,ptarget[k&WMASK]);
     }

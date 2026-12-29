@@ -19,7 +19,9 @@ Cascade::Cascade(Range r,const std::vector<int> &vn,const std::vector<double>&vm
  p(nstages),bp(nstages),
  mix(make_mix(nstages,mu_mix,mu_mix_beta)),
  lm(lm_n,lm_alpha,0.95),
- ltp(ltp_nlms_mu,0.99,ltp_min_corr),
+ ltp(ltp_nlms_mu,0.99),
+ ltp2(ltp_nlms_mu,0.99),
+ index(LagModel::radius,ltp_min_corr),
  adapt_proj(0.999,2.0),
  clms(n),
  p_alpha(proj_alpha)
@@ -32,7 +34,12 @@ Cascade::Cascade(Range r,const std::vector<int> &vn,const std::vector<double>&vm
 
 double Cascade::Predict()
 {
-  p_ltp=ltp.Predict(index);
+  if (index.SearchDue()) {
+    const auto candidates=index.Search(ltp.ActiveLags());
+    ltp.Select(candidates);
+    ltp2.Select(candidates);
+  }
+  p_ltp=ltp.Predict();
 
   for (int i=0;i<n;i++)
       p[i]=clms[i]->Predict();
@@ -41,14 +48,17 @@ double Cascade::Predict()
   p.back()=lm.Predict();
   //return blended prediction
   pred=mix.Predict(p);
-  return p_ltp+pred;
+  const double p_ltp2=ltp2.Predict();
+  return (p_ltp+pred+p_ltp2);
 }
 
 void Cascade::Update(double target)
 {
   const double ltp_target=target-pred;
+  const double ltp2_target=target-(p_ltp+pred);
   index.Update(target);
   ltp.Update(target,ltp_target);
+  ltp2.Update(ltp2_target,ltp2_target);
 
   const double proj=adapt_proj.Predict(p_ltp);
   adapt_proj.Update(p_ltp,ltp_target);

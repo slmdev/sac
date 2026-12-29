@@ -23,7 +23,7 @@ using span_cf64=std::span<const double>;
 
 struct SACCfg {
   static constexpr bool USE_LDLT=true; //LDL^T solver instead of cholesky
-  static constexpr bool USE_AVX2=true;
+  static constexpr bool USE_AVX2=false;
   static constexpr int AVX2_MINN=8;
   static constexpr double NLMS_POW_EPS=1.0;
   static constexpr double LMS_ADA_EPS=1E-5;

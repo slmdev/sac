@@ -1,6 +1,7 @@
 CXX := g++
 CXXFLAGS := -Wall -Wextra -Wpedantic -O3 -std=c++20 -march=native -fno-math-errno -flto=auto
 LDFLAGS  := -static -s 
+DEPFLAGS := -MMD -MP
 
 # OS detection
 ifeq ($(OS),Windows_NT)
@@ -23,6 +24,7 @@ rwildcard=$(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$(d),$(2)) $(filter 
 SRCS := $(strip $(call rwildcard, $(SRC_DIR), *.cpp))
 
 OBJS := $(SRCS:$(SRC_DIR)/%.cpp=$(OBJ_DIR)/%.o)
+DEPS := $(OBJS:.o=.d)
 
 #$(info SRCS = $(SRCS))
 #$(info OBJS = $(OBJS))
@@ -36,10 +38,12 @@ $(TARGET): $(OBJS)
 # Compile .cpp -> .o
 $(OBJ_DIR)/%.o: $(SRC_DIR)/%.cpp
 	@$(call MKDIR_P,$(dir $@))
-	$(CXX) $(CXXFLAGS) -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) -c $< -o $@
 
 clean:
 	$(RM) $(TARGET)
 	$(RMDIR) $(OBJ_DIR)
 
 .PHONY: all clean
+
+-include $(DEPS)
