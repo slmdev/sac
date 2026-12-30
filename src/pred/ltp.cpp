@@ -74,31 +74,23 @@ double LTP::DirectScore(int start,int d) const
 
 
 
-LTP::Selected LTP::Rerank(const LagSearch::CandidatesLag &candidates) const
+LTP::Selected LTP::Rerank(std::span<const int> candidates) const
 {
   const int start=t-WSIZE;
   Selected best{};
-  // number of candidates <= num_filters?
-  if (!candidates[num_filters]) {
-    std::copy_n(candidates.begin(),num_filters,best.begin());
-    return best;
-  }
 
   std::array<double,num_filters> scores{};
   scores.fill(-1.0);
-  for (const int d:candidates) {
-    if (!d) //lag zero
-      break;
-
+  
+  auto eval_lag=[&](int d,bool is_active)
+  {
     double s=DirectScore(start,d);
-    if constexpr(replace_rerank>0.0) {
-      if (contains(active,d))
-        s*=(1.0+replace_rerank);
-    }
-
+    if (is_active)
+      s*=(1.0+replace_rerank);
+    
     if (s<=scores.back())
-      continue;
-
+      return;
+  
     int i=num_filters-1;
     while (i>0 && s>scores[i-1]) {
       scores[i]=scores[i-1];
@@ -106,13 +98,22 @@ LTP::Selected LTP::Rerank(const LagSearch::CandidatesLag &candidates) const
       --i;
     }
     scores[i] = s;
-    best[i]=d;
+    best[i]=d;      
+  };
+
+  //existing filters
+  for (const auto &f:active)
+    eval_lag(f.lag,true);
+  
+  for (int d:candidates) {
+    if (!contains(active,d))
+      eval_lag(d,false);
   }
   return best;
 }
 
 
-void LTP::Select(const LagSearch::CandidatesLag &candidates)
+void LTP::Select(std::span<const int> candidates)
 {
   const int start=t-WSIZE;
   //select best candidates using sample correlation

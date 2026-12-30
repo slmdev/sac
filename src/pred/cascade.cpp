@@ -35,7 +35,7 @@ Cascade::Cascade(Range r,const std::vector<int> &vn,const std::vector<double>&vm
 double Cascade::Predict()
 {
   if (index.SearchDue()) {
-    const auto candidates=index.Search(ltp.ActiveLags());
+    const auto candidates=index.Search();
     ltp.Select(candidates);
     ltp2.Select(candidates);
   }

@@ -51,19 +51,13 @@ int LagSearch::SignCorrelation(int start,int d) const
   return 2*std::abs(sum)/(num_words+1);
 }
 
-void LagSearch::TestLag(int d,int start,Ranked& best,bool is_active) const
+void LagSearch::TestLag(int d,int start,Ranked& best) const
 {
   assert(d>=min_lag && d<=start-max_radius);
   
   int s=SignCorrelation(start,d);
 
-  //lower threshold
-  if (s<=min_score-(is_active?exit_margin:0))
-    return;
-  //and bonus for existing lags
-  s+=is_active?replace_margin:0;
-  //reject if worse than current worst
-  if (s<=best.back().score)
+  if (s<=min_score || s<=best.back().score)
     return;
 
   //d is already a candidate
@@ -103,18 +97,12 @@ void LagSearch::WalkChain(int k,int j,int depth,int start,Ranked &best) const
   }
 }
 
-LagSearch::CandidatesLag LagSearch::Search(std::span<const int> active) const
+std::span<const int> LagSearch::Search()
 {
   const int t = static_cast<int>(prev.size());
   const int start = t-WSIZE;
 
   Ranked best{};
-
-  for (int d:active) {
-    if (!d)
-      break;
-    TestLag(d,start,best,true);      
-  }
 
   int kstart=start+anchor_spacing-1;
 
@@ -146,9 +134,13 @@ LagSearch::CandidatesLag LagSearch::Search(std::span<const int> active) const
                   neighbor_depth2,start,best);
   }
 
-  CandidatesLag result{};
-  for (int i=0;i<num_candidates;i++)
-    result[i]=best[i].lag;
-  return result;
+  //return span over valid candidates only
+  std::size_t n=0;
+  for (const auto &c:best) {
+    if (!c.lag)
+      break;
+    candidates[n++]=c.lag;
+  }
+  return {candidates.data(),n};
 }
 

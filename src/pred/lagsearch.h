@@ -26,9 +26,6 @@ class LagSearch {
   static constexpr int neighbor_depth=4;
   static constexpr int neighbor_depth2=2;
 
-  static constexpr int exit_margin=WSIZE/8;
-  static constexpr int replace_margin=0;
-
   // Derived constants
   static constexpr int word_bits=
     std::numeric_limits<uint64_t>::digits; //64
@@ -43,7 +40,6 @@ class LagSearch {
   };
   using Ranked=std::array<Candidate,num_candidates>;
 public:
-  using CandidatesLag=std::array<int, num_candidates>;
 
   static constexpr int window=WSIZE;
   static constexpr int interval=128;
@@ -54,7 +50,7 @@ public:
 
   LagSearch(int max_radius,double min_corr);
 
-  CandidatesLag Search(std::span<const int> active={}) const;
+  std::span<const int> Search();
 
   void Update(double sample);
 
@@ -63,16 +59,12 @@ public:
     const auto t=prev.size();
     return t>=WSIZE && t%interval==0;
   }
-
-  std::size_t Size() const
-  {
-    return prev.size();
-  }
 private:
-  void TestLag(int d,int start,Ranked& best,bool is_active=false) const;
+  void TestLag(int d,int start,Ranked& best) const;
   int SignCorrelation(int start,int d) const;
   void WalkChain(int k,int j,int depth,int start,Ranked &best) const;
 
+  std::array<int,num_candidates> candidates{};//result of search
   std::vector<int> head,prev;
   // Ring buffer for anchor fingerprints
   std::array<std::uint16_t,WSIZE> keys{};
