@@ -21,7 +21,7 @@ class LTP {
   //candidate selection
   enum class Corr {Waveform,Target,GeoMean};
   static constexpr Corr corr_type=Corr::GeoMean;
-  static constexpr int num_filters=4;
+  static constexpr int num_filters=8;
   static constexpr double replace_rerank=0.01;
 
   static constexpr double epsilon=100.0;

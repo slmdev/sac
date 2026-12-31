@@ -48,7 +48,7 @@ double Cascade::Predict()
   p.back()=lm.Predict();
   //return blended prediction
   pred=mix.Predict(p);
-  const double p_ltp2=ltp2.Predict();
+  p_ltp2=ltp2.Predict();
   return (p_ltp+pred+p_ltp2);
 }
 

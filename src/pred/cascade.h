@@ -67,6 +67,7 @@ class Cascade {
       int32_t lo,hi;
     };
     static constexpr int stereo_taps=32;
+    static constexpr int num_features=3; //external features
 
     Cascade(Range r,const std::vector<int> &vn,const std::vector<double>&vmu,
                const std::vector<double>&vmudecay,const std::vector<double> &vpowdecay,
@@ -76,8 +77,12 @@ class Cascade {
     double Predict();
     void Update(double target);
 
+    std::array<double,num_features> GetFeatures() {
+      return {pred,p_ltp,p_ltp2};
+    };
+
     void SetStereoRef(span_cf64 sref) {stereo_ref=sref;};
-    bool HasStereo() const {return stereo_p.has_value();}
+    bool HasStereo() const {return stereo_p.has_value();};
     double StereoTarget() const {return bp.back();};
 
     ~Cascade()
@@ -97,7 +102,7 @@ class Cascade {
     std::optional<StereoModel>stereo_p;
     span_cf64 stereo_ref{};
     double p_alpha;
-    double pred=0.0,p_ltp=0.0;
+    double pred=0.0,p_ltp=0.0,p_ltp2=0.0;
 };
 
 #endif

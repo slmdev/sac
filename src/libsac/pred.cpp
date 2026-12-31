@@ -54,7 +54,7 @@ double Predictor::predict(int ch)
 {
   p_lpc[ch]=ols[ch].Predict();
   p_lms[ch]=lms[ch].Predict();
-  return be[ch].Predict(p_lpc[ch]+p_lms[ch]);
+  return be[ch].Predict(p_lpc[ch]+p_lms[ch],lms[ch].GetFeatures());
 }
 
 void Predictor::update(int ch,double val)
