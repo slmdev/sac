@@ -63,6 +63,7 @@ class SacProfile {
       int maxbpn,maxbpn_map;
       bool enc_mapped;
       int32_t blocksize,minval,maxval,mean;
+      bool enc_sample=false;
       SparsePCM pcm_map;
     };
 

@@ -43,6 +43,7 @@ class FrameCoder {
     struct tsac_cfg {
       int optimize=0;
       int sparse_pcm=1;
+      bool sample_coder=false;
       int zero_mean=1;
       int max_framelen=20;
       int verbose_level=0;

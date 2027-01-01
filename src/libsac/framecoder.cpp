@@ -3,6 +3,12 @@
 #include <format>
 #include "../coder/bmap.h"
 #include "framecoder.h"
+#include "../coder/sample.h"
+
+namespace {
+constexpr uint16_t bounded_sample_flag=1u<<10; // prior experimental format
+constexpr uint16_t sample_flag=1u<<11;
+}
 
 FrameCoder::FrameCoder(int numchannels,int framesize,const tsac_cfg &cfg)
 :numchannels_(numchannels),framesize_(framesize),cfg(cfg)
@@ -181,9 +187,14 @@ int FrameCoder::EncodeMonoFrame_Normal(int ch,int numsamples,BufIO &buf)
   RangeCoderSH rc(buf);
   rc.Init();
 
-  BitplaneCoder bc(framestats[ch].maxbpn,numsamples);
-  int32_t *psrc=&(s2u_error[ch][0]);
-  bc.Encode(rc,psrc);
+  const auto &s=framestats[ch];
+  if (s.enc_sample) {
+    SampleCoder sc(s.maxbpn,numsamples);
+    sc.Encode(rc,error[ch].data());
+  } else {
+    BitplaneCoder bc(s.maxbpn,numsamples);
+    bc.Encode(rc,s2u_error[ch].data());
+  }
   rc.Stop();
   return buf.GetBufPos();
 }
@@ -254,6 +265,7 @@ double FrameCoder::CalcRemapError(int ch, int numsamples)
 void FrameCoder::EncodeMonoFrame(int ch,int numsamples)
 {
   framestats[ch].enc_mapped=false;
+  framestats[ch].enc_sample=cfg.sample_coder;
   int size_normal=EncodeMonoFrame_Normal(ch,numsamples,encoded[ch]);
 
   if (!cfg.sparse_pcm)
@@ -273,6 +285,7 @@ void FrameCoder::EncodeMonoFrame(int ch,int numsamples)
     << size_normal << " -> " << size_mapped << " (" << (size_mapped-size_normal) << ")\n";
   }
   framestats[ch].enc_mapped=true;
+  framestats[ch].enc_sample=false;
   std::swap(encoded[ch],enc_mapped_tmp[ch]);
 }
 
@@ -302,8 +315,14 @@ void FrameCoder::DecodeMonoFrame(int ch,int numsamples)
     bm.Decode(bmap,bmap_ref);
     pcm.BuildPrefixSums();
   }
-  BitplaneCoder bc(framestats[ch].maxbpn,numsamples);
-  bc.Decode(rc,dst);
+  const auto &s=framestats[ch];
+  if (s.enc_sample) {
+    SampleCoder sc(s.maxbpn,numsamples);
+    sc.Decode(rc,dst);
+  } else {
+    BitplaneCoder bc(s.maxbpn,numsamples);
+    bc.Decode(rc,dst);
+  }
   rc.Stop();
 }
 
@@ -528,6 +547,7 @@ void FrameCoder::EncodeBlockHeader(BlockHeader &header,const SacProfile::FrameSt
     flag|=stats.maxbpn_map;
   } else {
     flag|=stats.maxbpn;
+    if (stats.enc_sample) flag|=sample_flag;
   }
   BitUtils::put16LH(buf+16,flag);
 }
@@ -542,6 +562,11 @@ void FrameCoder::DecodeBlockHeader(const BlockHeader &header,SacProfile::FrameSt
 
   uint16_t flag=BitUtils::get16LH(buf+16);
   stats.enc_mapped=(flag>>9)&1;
+  if (flag&bounded_sample_flag)
+    throw std::runtime_error("use the prediction-bounded GRU build for this archive");
+  stats.enc_sample=(flag&sample_flag)!=0;
+  if (stats.enc_sample && stats.enc_mapped)
+    throw std::runtime_error("conflicting channel coder flags");
   stats.maxbpn=flag&0xff;
 }
 

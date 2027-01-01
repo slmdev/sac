@@ -25,6 +25,7 @@ const char SACHelp[] =
 "   --zero-mean        zero-mean input\n"
 "   --adapt-block      adaptive frame splitting\n"
 "   --framelen=n       def=20 seconds\n"
+"   --coder=error|sample  bitplane (default) or GRU for normal blocks\n"
 "   --sparse-pcm       enable pcm modelling\n"
 "   --mt-frames=n      number of parallel frames (def=1)\n";
 

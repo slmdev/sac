@@ -58,6 +58,7 @@ void CmdLine::PrintMode(int is_encode)
 
     if (cfg.adapt_block) std::cout << " ab";
     if (cfg.zero_mean) std::cout << " zero-mean";
+    if (cfg.sample_coder) std::cout << " coder=sample";
     if (cfg.sparse_pcm) std::cout << " sparse-pcm";
 
     std::cout << " mt_frames=" << cfg.mt_frames << '\n';
@@ -183,6 +184,14 @@ int CmdLine::Parse(int argc,const char *argv[])
        }
        else if (key=="--FRAMELEN") {
          if (val.length()) cfg.max_framelen=std::max(0,stoi(val));
+       }
+       else if (key=="--CODER") {
+         if (val=="SAMPLE") cfg.sample_coder=true;
+         else if (val=="ERROR") cfg.sample_coder=false;
+         else {
+           std::cerr << "Expected --coder=error or --coder=sample\n";
+           return 1;
+         }
        }
        else if (key=="--SPARSE-PCM") {
           if (val=="NO" || val=="0") cfg.sparse_pcm=0;

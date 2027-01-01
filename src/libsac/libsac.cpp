@@ -88,7 +88,8 @@ void Codec::ScanFrames(Sac &mySac)
       ReadBlockHeader(mySac, framestats[ch]);
       block_hdr_size += BlockHeader{}.size(); //18-bytes
       std::cout << "  Channel " << ch << ": " << framestats[ch].blocksize << " bytes\n";
-      std::cout << "    Bpn: " << framestats[ch].maxbpn << ", sparse_pcm: " << (framestats[ch].enc_mapped) << std::endl;
+      std::cout << "    Bpn: " << framestats[ch].maxbpn << ", sparse_pcm: " << (framestats[ch].enc_mapped)
+                << ", coder: " << (framestats[ch].enc_sample?"sample":"error") << std::endl;
       std::cout << "    mean: " << framestats[ch].mean << ", min: " << framestats[ch].minval << ", max: " << framestats[ch].maxval << std::endl;
       mySac.file.seekg(framestats[ch].blocksize, std::ios_base::cur);
     }
