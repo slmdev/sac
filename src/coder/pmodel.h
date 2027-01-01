@@ -67,6 +67,7 @@ class SignModel {
   LogMixer mixer{int(lengths.size())};
   std::array<int,lengths.size()> p{};
 
+  std::array<double,lengths.size()> sums{};
   double amplitude=0.0;
 public:
   SignModel()
@@ -78,23 +79,27 @@ public:
     }
   }
 
-  int Predict(int prefix,double mean)
-  {
+  // The filter outputs depend only on previous samples. Reuse them
+  // across all hypothetical magnitudes of this sample.
+  void Prepare() {
+    const auto hist=past.get_span();
+    for (std::size_t i=0;i<experts.size();++i)
+      sums[i]=slmath::dot(experts[i].w,hist.first(experts[i].w.size()));
+  }
+
+  int Predict(int prefix,double mean) {
+    if (prefix) Prepare();
+    return At(prefix,mean);
+  }
+
+  int At(double prefix,double mean) {
     if (!prefix) {
       amplitude=0.0;
       return BM::PSCALEh;
     }
-
-    amplitude=std::min(AMPLITUDE_MAX,
-      (2.0*prefix+BETA)/(mean+BETA/2.0));
-
-    const auto hist=past.get_span();
-    for (std::size_t i=0;i<experts.size();++i)
-    {
-      auto &e=experts[i];
-      auto x=hist.first(e.w.size());
-
-      const double sum=slmath::dot(e.w,x);
+    amplitude=std::min(AMPLITUDE_MAX,(2.0*prefix+BETA)/(mean+BETA/2.0));
+    for (std::size_t i=0;i<experts.size();++i) {
+      const double sum=sums[i];
       const double z=std::clamp(amplitude*sum,-LOGIT_MAX,LOGIT_MAX);
       p[i]=myDomain.Inv(int(std::lround(z*BM::LSCALE)));
     }

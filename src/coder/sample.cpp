@@ -6,6 +6,7 @@
 #include "../pred/gru.h"
 #include <stdexcept>
 #include "../common/utils.h"
+#include "../model/bitmodel.h"
 #include "../model/range.h"
 #include "../model/mixer.h"
 using BM::PSCALE;
@@ -13,8 +14,7 @@ using BM::PSCALEm;
 #include "pmodel.h"
 
 namespace {
-constexpr int components=5;
-static_assert(GRU::outputs==2*components);
+constexpr int inputs=9,components=5;
 
 double clip(double x) { return std::clamp(x,-3.,3.); }
 
@@ -39,17 +39,22 @@ struct Component {
   }
 };
 
-struct Model {
-  GRU gru;
+} // namespace
+
+struct SampleCoder::Model {
+  GRU gru{inputs,16,2*components,64,0.0024};
   SignModel sign;
   std::array<Component,components> mixture{};
   double slow=16,mid=16,fast=16,previous=0,older=0,polarity=0;
 
-  Model() {
+  int low,high;
+  Model(int lo,int hi):low(lo),high(hi) {
+    if (lo>hi || lo<-(1<<24) || hi>=(1<<24))
+      throw std::invalid_argument("invalid PCM range");
     mixture[1].gaussian=mixture[2].gaussian=true;
   }
 
-  GRU::Input Features(double ref) const {
+  std::array<double,inputs> Features(double ref) const {
     return {
       1,clip(std::log((fast+.5)/(mid+.5))),clip(std::log((mid+.5)/(slow+.5))),
       clip(std::abs(previous)/ref)-1,clip(previous/ref),clip(older/ref),
@@ -66,7 +71,7 @@ struct Model {
       auto &c=mixture[i];
       const double factor=c.gaussian?1.2533141373155:.725;
       c.scale=.15+ref*factors[i]*factor*std::exp(clip(y[components+i]));
-      c.weight=priors[i]*std::exp(std::clamp(double(y[i]),-7.,7.));
+      c.weight=priors[i]*std::exp(std::clamp(y[i],-7.,7.));
       sum+=c.weight;
     }
     for (auto &c:mixture) c.weight/=sum;
@@ -88,7 +93,7 @@ struct Model {
       total+=mass[i];
       ds[i]=c.weight*(c.Derivative(a,u)-c.Derivative(b,v))*(c.scale-.15)/c.scale;
     }
-    GRU::Output dy{};
+    std::array<double,2*components> dy{};
     for (int i=0;i<components;i++) {
       dy[i]=mass[i]/total-mixture[i].weight;
       dy[components+i]=clip(ds[i]/total);
@@ -102,66 +107,85 @@ struct Model {
     previous=e;
   }
 
-  int Code(RangeCoderSH &rc,int max_magnitude,int error,bool decode) {
+  // Approximate P(positive | magnitude) as constant within each band.
+  // The magnitude mass itself is integrated exactly from the GRU mixture.
+  static constexpr bool use_sign=true;
+  static constexpr int bands=16;
+  struct Band { int first; double mass,positive,prob; };
+  std::array<Band,bands+1> table{};
+  int count=0;
+
+  void PrepareSign(double ref) {
+    sign.Prepare();
+    count=0;
+    for (int i=0;i<=bands;i++) {
+      const int first=std::max(1,int(std::ceil((4*ref+.25)*i/bands)));
+      if (count && first==table[count-1].first) continue;
+      table[count++]={first,Survival(first),0,0};
+    }
+    double positive=0;
+    for (int i=count-1;i>=0;i--) {
+      auto &b=table[i];
+      const double m=i+1<count ? .5*(b.first+table[i+1].first-1) : b.first;
+      b.prob=sign.At(m,2*ref)/double(PSCALE);
+      positive+=b.prob*(b.mass-(i+1<count?table[i+1].mass:0));
+      b.positive=positive;
+    }
+  }
+
+  // P(residual < boundary), leaving the full zero bin at the prediction.
+  double CDF(int boundary) const {
+    const int m=boundary>0?boundary:1-boundary;
+    const double mass=Survival(m);
+    double pos=.5*mass;
+    if constexpr(use_sign) {
+      int i=count-1;
+      while (i && table[i].first>m) --i;
+      const auto &b=table[i];
+      pos=i+1==count ? b.prob*mass : b.positive-b.prob*(b.mass-mass);
+    }
+    return boundary>0 ? 1-pos : mass-pos;
+  }
+
+  int Code(RangeCoderSH &rc,int prediction,int sample,bool decode) {
     const double ref=std::max(.35,.8*mid+.2*slow);
     Prepare(ref);
-    int l=0,r=max_magnitude+1;
-    double left=1,right=Survival(r);
-    for (int i=int(std::bit_width(unsigned(r-1)))-1;i>=0;i--) {
-      const int m=l+(1<<i);
-      if (m>=r) continue;
-      const double center=Survival(m);
-      const double p=left>right?(center-right)/(left-right):0;
-      const int q=std::clamp(int(32768*std::clamp(p,0.,1.)+.5),1,32767);
-      int bit;
-      if (decode) bit=rc.DecodeBitOne(q);
+    if constexpr(use_sign) PrepareSign(ref);
+    int l=low,r=high+1;
+    double left=CDF(l-prediction),right=CDF(r-prediction);
+    // Offset binary PCM, MSB first. Skip bits forced by the frame bounds.
+    while (r-l>1) {
+      const unsigned diff=unsigned(l)^unsigned(r-1);
+      const unsigned bit=std::bit_floor(diff);
+      const int mid=std::bit_cast<int>(unsigned(r-1)&~(bit-1));
+      const double center=CDF(mid-prediction);
+      const double p=right>left?(right-center)/(right-left):.5;
+      const int q=std::clamp(int(PSCALE*std::clamp(p,0.,1.)+.5),1,PSCALEm);
+      int one;
+      if (decode) one=rc.DecodeBitOne(q);
       else {
-        bit=std::abs(error)>=m;
-        rc.EncodeBitOne(q,bit);
+        one=sample>=mid;
+        rc.EncodeBitOne(q,one);
       }
-      if (bit) { left=center; l=m; }
-      else { right=center; r=m; }
+      if (one) {l=mid; left=center;}
+      else {r=mid; right=center;}
     }
-
-    int positive=0;
-    const int q=sign.Predict(l,2*ref);
-    if (l>0) {
-      if (decode) positive=rc.DecodeBitOne(q);
-      else {
-        positive=error>0;
-        rc.EncodeBitOne(q,positive);
-      }
+    const int e=l-prediction;
+    if constexpr(use_sign) {
+      // Restore the exact input and mixer state for the single update.
+      sign.At(std::abs(e),2*ref);
+      sign.Update(e>0,BM::MixerRate(.05));
     }
-    sign.Update(positive,BM::MixerRate(.05));
-    const int e=positive?l:-l;
     Update(e);
-    return e;
+    return l;
   }
 };
 
-} // namespace
-
-SampleCoder::SampleCoder(int maxbpn,int numsamples):numsamples(numsamples)
-{
-  if (maxbpn<0 || maxbpn>24 || numsamples<0)
-    throw std::invalid_argument("invalid sample block parameters");
-  // S2U(+m) = 2*m-1, S2U(-m) = 2*m. The positive endpoint is inclusive.
-  max_magnitude=1<<maxbpn;
+SampleCoder::SampleCoder(int lo,int hi):model(std::make_unique<Model>(lo,hi)) {}
+SampleCoder::~SampleCoder()=default;
+void SampleCoder::Encode(RangeCoderSH &rc,int prediction,int sample) {
+  model->Code(rc,prediction,sample,false);
 }
-
-void SampleCoder::Encode(RangeCoderSH &rc,const int32_t *errors) const
-{
-  Model model;
-  for (int i=0;i<numsamples;i++) {
-    if (errors[i]<-max_magnitude || errors[i]>max_magnitude)
-      throw std::invalid_argument("residual exceeds sample block bound");
-    model.Code(rc,max_magnitude,errors[i],false);
-  }
-}
-
-void SampleCoder::Decode(RangeCoderSH &rc,int32_t *errors) const
-{
-  Model model;
-  for (int i=0;i<numsamples;i++)
-    errors[i]=model.Code(rc,max_magnitude,0,true);
+int SampleCoder::Decode(RangeCoderSH &rc,int prediction) {
+  return model->Code(rc,prediction,0,true);
 }

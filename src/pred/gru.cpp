@@ -1,136 +1,159 @@
 #include "gru.h"
-#include <algorithm>
-#include <cmath>
+#include "../common/math.h"
+#include <limits>
 #include <random>
+#include <stdexcept>
 
 namespace {
-template<int N> using Vector=std::array<float,N>;
+using Vector=vec1D;
 
-template<int I,int O>
 struct Matrix {
-  Vector<I*O> w{},grad{},rms{};
+  int rows,cols;
+  Vector w,grad,rms;
+
+  Matrix(int in,int out)
+    :rows(in),cols(out),w(std::size_t(in)*out),grad(w.size()),rms(w.size()) {}
 
   void Init(std::mt19937 &rng) {
     for (auto &v:w)
-      v=(float(rng())/2147483648.f-1)*std::sqrt(6.f/(I+O));
+      v=(double(rng())/2147483648.0-1)*std::sqrt(6.0/(rows+cols));
   }
 
-  Vector<O> Forward(const Vector<I> &x) const {
-    Vector<O> y{};
-    for (int i=0;i<I;i++)
-      for (int j=0;j<O;j++)
-        y[j]+=x[i]*w[i*O+j];
-    return y;
+  // Input-major weights. Each row contributes to all output units.
+  void Forward(const Vector &x,Vector &y) const {
+    std::fill(y.begin(),y.end(),0.0);
+    for (int i=0;i<rows;i++) {
+      const auto offset=std::size_t(i)*cols;
+      slmath::axpy(x[i],std::span(w).subspan(offset,cols),y);
+    }
   }
 
-  Vector<I> Backward(const Vector<I> &x,const Vector<O> &dy) {
-    Vector<I> dx{};
-    for (int i=0;i<I;i++)
-      for (int j=0;j<O;j++) {
-        grad[i*O+j]+=x[i]*dy[j];
-        dx[i]+=w[i*O+j]*dy[j];
-      }
-    return dx;
+  void Backward(const Vector &x,const Vector &dy,Vector &dx) {
+    for (int i=0;i<rows;i++) {
+      const auto offset=std::size_t(i)*cols;
+      slmath::axpy(x[i],dy,std::span(grad).subspan(offset,cols));
+      dx[i]=slmath::dot(std::span(w).subspan(offset,cols),dy);
+    }
   }
 
-  void Step() {
-    constexpr float rate=0.0024f;
-    for (int i=0;i<I*O;i++) {
-      const float g=std::clamp(grad[i]/GRU::window,-3.f,3.f);
+  void Step(int steps,double rate,double decay,double gain) {
+    for (std::size_t i=0;i<w.size();i++) {
+      const double g=std::clamp(grad[i]/steps,-3.0,3.0);
       grad[i]=0;
-      rms[i]=.99f*rms[i]+.01f*g*g;
-      w[i]+=rate*g/std::sqrt(rms[i]+1.e-8f);
+      rms[i]=decay*rms[i]+gain*g*g;
+      w[i]+=rate*g/std::sqrt(rms[i]+1.e-8);
     }
   }
 };
-
 } // namespace
 
-// Truncated BPTT. Each 64-sample update detaches the carried hidden state.
-// Both encoder and decoder learn from the same completed residuals.
 struct GRU::State {
-  static constexpr int H=hidden, offset=inputs+1, I=offset+H;
-  Matrix<I,2*H> gates;
-  Matrix<I,H> candidate;
-  Matrix<H+1,outputs> output;
-  struct Frame {
-    Vector<I> x{},rx{};
-    Vector<2*H> zr{};
-    Vector<H> n{};
-    Vector<H+1> h{};
-    Output dy{};
-  };
-  std::array<Frame,window> tape{};
-  Vector<H> previous{};
-  int count=0;
+  const int inputs,H,offset,I,steps;
+  const double rate,decay,gain;
+  Matrix gates,candidate,output;
 
-  State() {
+  struct Frame {
+    Vector x,rx,zr,n,h,dy;
+    Frame(int in,int hidden,int out)
+      :x(in),rx(in),zr(2*hidden),n(hidden),h(hidden+1),dy(out) {}
+  };
+
+  std::vector<Frame> tape;
+  Vector previous,y,carry,dh,dn,dg,dr,dx;
+  int count=0;
+  bool pending=false;
+
+  State(int in,int hidden,int out,int window,double lr,double rho)
+    :inputs(in),H(hidden),offset(inputs+1),I(offset+H),steps(window),
+     rate(lr),decay(rho),gain(1.0-rho),
+     gates(I,2*H),candidate(I,H),output(H+1,out),
+     previous(H),y(out),carry(H),dh(H+1),dn(H),dg(2*H),dr(I),dx(I)
+  {
+    tape.reserve(steps);
+    for (int i=0;i<steps;i++) tape.emplace_back(I,H,out);
     std::mt19937 rng(711);
     gates.Init(rng);
     candidate.Init(rng);
-    for (int j=0;j<2*H;j++) gates.w[inputs*2*H+j]=j<H?1:0;
-    for (int j=0;j<H;j++) candidate.w[inputs*H+j]=0;
+    for (int j=0;j<2*H;j++) gates.w[std::size_t(inputs)*2*H+j]=j<H?1:0;
+    for (int j=0;j<H;j++) candidate.w[std::size_t(inputs)*H+j]=0;
   }
 
-  Output Predict(const Input &v) {
+  std::span<const double> Predict(std::span<const double> v) {
+    if (v.size()!=std::size_t(inputs)) throw std::invalid_argument("GRU input size");
+    if (pending) throw std::logic_error("GRU expected Update");
     auto &f=tape[count];
     std::copy(v.begin(),v.end(),f.x.begin());
     f.x[inputs]=1;
     std::copy(previous.begin(),previous.end(),f.x.begin()+offset);
-    f.zr=gates.Forward(f.x);
+    gates.Forward(f.x,f.zr);
     for (auto &u:f.zr) u=1/(1+std::exp(-u));
     f.rx=f.x;
     for (int j=0;j<H;j++) f.rx[offset+j]*=f.zr[H+j];
-    f.n=candidate.Forward(f.rx);
+    candidate.Forward(f.rx,f.n);
     for (int j=0;j<H;j++) {
       f.n[j]=std::tanh(f.n[j]);
-      const float z=f.zr[j];
+      const double z=f.zr[j];
       previous[j]=f.h[j]=z*previous[j]+(1-z)*f.n[j];
     }
     f.h[H]=1;
-    return output.Forward(f.h);
+    output.Forward(f.h,y);
+    pending=true;
+    return y;
   }
 
-  void Update(const Output &dy) {
-    tape[count++].dy=dy;
-    if (count<window) return;
-    Vector<H> carry{};
-    for (int t=window-1;t>=0;t--) {
-      auto &f=tape[t];
-      auto dh=output.Backward(f.h,f.dy);
-      Vector<H> dn{};
-      Vector<2*H> dg{};
+  void Update(std::span<const double> gradient) {
+    if (gradient.size()!=y.size()) throw std::invalid_argument("GRU gradient size");
+    if (!pending) throw std::logic_error("GRU expected Predict");
+    std::copy(gradient.begin(),gradient.end(),tape[count].dy.begin());
+    pending=false;
+    if (++count<steps) return;
+
+    // Truncate the backward pass here, retaining the forward hidden state.
+    std::fill(carry.begin(),carry.end(),0.0);
+    for (int t=steps-1;t>=0;t--) {
+      const auto &f=tape[t];
+      output.Backward(f.h,f.dy,dh);
       for (int j=0;j<H;j++) {
-        const float z=f.zr[j],n=f.n[j];
+        const double z=f.zr[j],n=f.n[j];
         dh[j]+=carry[j];
         dn[j]=dh[j]*(1-z)*(1-n*n);
         dg[j]=dh[j]*(f.x[offset+j]-n)*z*(1-z);
       }
-      const auto dr=candidate.Backward(f.rx,dn);
+      candidate.Backward(f.rx,dn,dr);
       for (int j=0;j<H;j++) {
-        const float r=f.zr[H+j];
+        const double r=f.zr[H+j];
         dg[H+j]=dr[offset+j]*f.x[offset+j]*r*(1-r);
       }
-      const auto dx=gates.Backward(f.x,dg);
+      gates.Backward(f.x,dg,dx);
       for (int j=0;j<H;j++)
         carry[j]=dx[offset+j]+dh[j]*f.zr[j]+dr[offset+j]*f.zr[H+j];
     }
-    gates.Step();
-    candidate.Step();
-    output.Step();
+    gates.Step(steps,rate,decay,gain);
+    candidate.Step(steps,rate,decay,gain);
+    output.Step(steps,rate,decay,gain);
     count=0;
   }
 };
 
-GRU::GRU():state(std::make_unique<State>()) {}
+GRU::GRU(int in,int hidden,int out,int steps,double rate,double decay)
+{
+  if (in<=0 || hidden<=0 || out<=0 || steps<=0 ||
+      int64_t(in)+1+3LL*hidden>std::numeric_limits<int>::max() ||
+      int64_t(hidden)+1+out>std::numeric_limits<int>::max())
+    throw std::invalid_argument("invalid GRU dimensions");
+  if (!(rate>0 && std::isfinite(rate)) || !(decay>=0 && decay<1))
+    throw std::invalid_argument("invalid GRU optimizer parameters");
+  state=std::make_unique<State>(in,hidden,out,steps,rate,decay);
+}
+
 GRU::~GRU()=default;
 
-GRU::Output GRU::Predict(const Input &features)
+std::span<const double> GRU::Predict(std::span<const double> features)
 {
   return state->Predict(features);
 }
 
-void GRU::Update(const Output &gradient)
+void GRU::Update(std::span<const double> gradient)
 {
   state->Update(gradient);
 }

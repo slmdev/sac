@@ -2,19 +2,18 @@
 #define SAC_SAMPLE_H
 
 #include <cstdint>
-
+#include <memory>
 class RangeCoderSH;
 
-// Same block interface as BitplaneCoder, with signed residuals in both directions.
-// maxbpn is the highest bit of the largest S2U value, as stored by FrameCoder.
+// Experimental sample stream, one independent model per channel.
 class SampleCoder {
 public:
-  SampleCoder(int maxbpn,int numsamples);
-  void Encode(RangeCoderSH &rc,const int32_t *errors) const;
-  void Decode(RangeCoderSH &rc,int32_t *errors) const;
-
+  SampleCoder(int minimum,int maximum);
+  ~SampleCoder();
+  void Encode(RangeCoderSH &rc,int prediction,int sample);
+  int Decode(RangeCoderSH &rc,int prediction);
 private:
-  int max_magnitude,numsamples;
+  struct Model;
+  std::unique_ptr<Model> model;
 };
-
 #endif

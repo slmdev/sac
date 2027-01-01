@@ -142,6 +142,13 @@ namespace slmath
       vec2D G;
   };
 
+  inline void axpy(double a,span_cf64 x,std::span<double> y)
+  {
+    assert(x.size()==y.size());
+    for (std::size_t i=0;i<x.size();++i)
+      y[i]+=a*x[i];
+  }
+
   // inner-product of x and y
   inline double dot(span_cf64 x,span_cf64 y)
   {

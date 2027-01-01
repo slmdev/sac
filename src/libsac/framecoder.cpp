@@ -163,15 +163,30 @@ void FrameCoder::PredictFrame(const SacProfile &profile,tch_samples &error,int f
 
 void FrameCoder::UnpredictFrame(const SacProfile &profile,int numsamples)
 {
+  std::vector<std::unique_ptr<RangeCoderSH>> rc(numchannels_);
+  std::vector<std::unique_ptr<SampleCoder>> pcm(numchannels_);
+  for (int ch=0;ch<numchannels_;ch++) {
+    const auto &s=framestats[ch];
+    if (!s.enc_sample) continue;
+    encoded[ch].Reset();
+    rc[ch]=std::make_unique<RangeCoderSH>(encoded[ch],1);
+    rc[ch]->Init();
+    pcm[ch]=std::make_unique<SampleCoder>(s.minval+s.mean,s.maxval+s.mean);
+  }
   RunPrediction(profile,0,numsamples,false,
     [&](int ch,int idx,int32_t &sample,int32_t p_int) {
       const auto &s=framestats[ch];
+      if (pcm[ch]) {
+        sample=pcm[ch]->Decode(*rc[ch],p_int+s.mean)-s.mean;
+        return;
+      }
       int32_t err=error[ch][idx];
       if (s.enc_mapped)
         err=s.pcm_map.Unmap(err,p_int+s.mean);
       sample=err+p_int;
     });
 
+  for (auto &coder:rc) if (coder) coder->Stop();
   // add mean
   for (int ch=0;ch<numchannels_;ch++) {
     const int32_t mean=framestats[ch].mean;
@@ -189,8 +204,9 @@ int FrameCoder::EncodeMonoFrame_Normal(int ch,int numsamples,BufIO &buf)
 
   const auto &s=framestats[ch];
   if (s.enc_sample) {
-    SampleCoder sc(s.maxbpn,numsamples);
-    sc.Encode(rc,error[ch].data());
+    SampleCoder sc(s.minval+s.mean,s.maxval+s.mean);
+    for (int i=0;i<numsamples;i++)
+      sc.Encode(rc,pred[ch][i],samples[ch][i]+s.mean);
   } else {
     BitplaneCoder bc(s.maxbpn,numsamples);
     bc.Encode(rc,s2u_error[ch].data());
@@ -315,14 +331,8 @@ void FrameCoder::DecodeMonoFrame(int ch,int numsamples)
     bm.Decode(bmap,bmap_ref);
     pcm.BuildPrefixSums();
   }
-  const auto &s=framestats[ch];
-  if (s.enc_sample) {
-    SampleCoder sc(s.maxbpn,numsamples);
-    sc.Decode(rc,dst);
-  } else {
-    BitplaneCoder bc(s.maxbpn,numsamples);
-    bc.Decode(rc,dst);
-  }
+  BitplaneCoder bc(framestats[ch].maxbpn,numsamples);
+  bc.Decode(rc,dst);
   rc.Stop();
 }
 
@@ -511,7 +521,7 @@ void FrameCoder::Encode()
 void FrameCoder::Decode()
 {
   for (int ch=0;ch<numchannels_;ch++)
-    DecodeMonoFrame(ch,numsamples_);
+    if (!framestats[ch].enc_sample) DecodeMonoFrame(ch,numsamples_);
 }
 
 void FrameCoder::EncodeProfile(const SacProfile &profile,std::vector <uint8_t>&buf)
